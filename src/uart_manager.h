@@ -59,6 +59,9 @@ public:
 
   // 发送退出配网模式语音
   void playExitConfigMode();
+
+  // 发送网络连接失败语音
+  void playConnectingNetworkFailed();
   
 private:
   // UART串口对象

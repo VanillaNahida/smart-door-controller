@@ -42,6 +42,9 @@ public:
   bool isConfigMode();
   void setConfigMode(bool configMode);
   
+  // 尝试连接已保存的WiFi网络
+  bool connectToSavedWiFi();
+  
 private:
   WiFiManager& wifiManager;      // 引用WiFi管理器
   WebConfig& webConfig;         // 引用Web配置器

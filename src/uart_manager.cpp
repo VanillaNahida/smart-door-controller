@@ -96,3 +96,8 @@ void UARTManager::playManualConfigMode() {
 void UARTManager::playExitConfigMode() {
   sendVoiceCommand(exit_config_mode, 19);
 }
+
+// 发送网络连接失败语音
+void UARTManager::playConnectingNetworkFailed() {
+  sendVoiceCommand(connecting_network_failed, 19);
+}
