@@ -211,16 +211,10 @@ void TaskManager::webServerTask(void* pvParameters) {
       // 启动配网门户
       taskManager->webConfig.startConfigPortal();
       
-      // 在配网模式下持续处理客户端请求，直到配网成功或超时
-      while (taskManager->isConfigMode() && !taskManager->webConfig.isTimeout()) {
+      // 在配网模式下持续处理客户端请求，直到配网成功
+      while (taskManager->isConfigMode()) {
         taskManager->webConfig.handleClient();
         vTaskDelay(pdMS_TO_TICKS(100)); // 100ms检查一次
-      }
-      
-      // 如果是超时退出配网模式，重启设备
-      if (taskManager->webConfig.isTimeout()) {
-        Serial.println("配网超时，重启设备...");
-        ESP.restart();
       }
     } else {
       // 处理Web服务器客户端请求

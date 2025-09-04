@@ -2,7 +2,6 @@
 
 // 定义全局常量
 const char* AP_SSID = "智能门控制器";
-const unsigned long CONFIG_TIMEOUT = 300000; // 5分钟
 
 WiFiManager::WiFiManager() {
   // 构造函数，不需要特别初始化

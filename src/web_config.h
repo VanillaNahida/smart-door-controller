@@ -20,8 +20,6 @@ public:
   // 扫描WiFi网络
   String scanWiFiNetworks();
   
-  // 检查配网是否超时
-  bool isTimeout();
   
   // 获取配网门户的IP地址
   IPAddress getPortalIP();

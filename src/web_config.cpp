@@ -80,10 +80,6 @@ String WebConfig::scanWiFiNetworks() {
   return wifiList;
 }
 
-bool WebConfig::isTimeout() {
-  return millis() - portalStartTime >= CONFIG_TIMEOUT;
-}
-
 IPAddress WebConfig::getPortalIP() {
   return WiFi.softAPIP();
 }
