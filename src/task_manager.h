@@ -5,6 +5,7 @@
 #include <freertos/task.h>
 #include "wifi_manager.h"
 #include "web_config.h"
+#include "uart_manager.h"
 
 // 任务优先级定义
 extern const UBaseType_t WIFI_TASK_PRIORITY;
@@ -21,7 +22,7 @@ extern TaskHandle_t mainTaskHandle;
 // 任务管理类
 class TaskManager {
 public:
-  TaskManager(WiFiManager& wifiManager, WebConfig& webConfig);
+  TaskManager(WiFiManager& wifiManager, WebConfig& webConfig, UARTManager& uartManager);
   ~TaskManager();
   
   // 初始化所有任务
@@ -44,6 +45,7 @@ public:
 private:
   WiFiManager& wifiManager;      // 引用WiFi管理器
   WebConfig& webConfig;         // 引用Web配置器
+  UARTManager& uartManager;     // 引用UART管理器
   
   bool wifiConnected;           // WiFi连接状态
   bool configMode;              // 配网模式标志

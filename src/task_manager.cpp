@@ -12,8 +12,8 @@ TaskHandle_t wifiTaskHandle = NULL;
 TaskHandle_t webServerTaskHandle = NULL;
 TaskHandle_t mainTaskHandle = NULL;
 
-TaskManager::TaskManager(WiFiManager& wifiManager, WebConfig& webConfig)
-  : wifiManager(wifiManager), webConfig(webConfig),
+TaskManager::TaskManager(WiFiManager& wifiManager, WebConfig& webConfig, UARTManager& uartManager)
+  : wifiManager(wifiManager), webConfig(webConfig), uartManager(uartManager),
     wifiConnected(false), configMode(false) {
   // 构造函数
 }
@@ -215,12 +215,16 @@ void TaskManager::mainTask(void* pvParameters) {
         Serial.println(" dBm)");
         Serial.print("IP地址: ");
         Serial.println(taskManager->wifiManager.getIPAddress());
+        // 播放WiFi连接成功语音
+        taskManager->uartManager.playWiFiConnected();
       } else if (currentConfigMode) {
         Serial.println("WiFi状态: 配网模式");
         Serial.print("配网门户IP地址: ");
         Serial.println(taskManager->webConfig.getPortalIP());
+        // 配网模式不需要特殊语音提示
       } else {
         Serial.println("WiFi状态: 未连接");
+        // WiFi未连接不需要特殊语音提示
       }
       
       Serial.println("===================================");

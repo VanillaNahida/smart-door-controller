@@ -1,0 +1,50 @@
+#ifndef UART_MANAGER_H
+#define UART_MANAGER_H
+
+#include <HardwareSerial.h>
+#include "voice_commands.h"
+
+class UARTManager {
+public:
+  // 构造函数
+  UARTManager();
+  
+  // 析构函数
+  ~UARTManager();
+  
+  // 初始化UART通信
+  void initialize();
+  
+  // 发送语音命令
+  void sendVoiceCommand(uint8_t* command, size_t length);
+  
+  // 发送欢迎语
+  void playWelcome();
+  
+  // 发送WiFi连接成功语音
+  void playWiFiConnected();
+  
+  // 发送WiFi连接中语音
+  void playConnectingWiFi();
+  
+  // 发送WiFi连接失败语音
+  void playWiFiConnectFailed();
+  
+  // 发送配网成功语音
+  void playConfigSuccess();
+  
+  // 发送服务器连接成功语音
+  void playServerConnected();
+  
+  // 发送服务器断开连接语音
+  void playServerDisconnected();
+  
+  // 发送正在重连服务器语音
+  void playReconnectingServer();
+  
+private:
+  // UART串口对象
+  HardwareSerial serialPort;
+};
+
+#endif // UART_MANAGER_H

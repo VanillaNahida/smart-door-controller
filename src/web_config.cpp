@@ -1,8 +1,8 @@
 #include "web_config.h"
 #include <WiFi.h>
 
-WebConfig::WebConfig(WiFiManager& wifiManager) 
-  : wifiManager(wifiManager), server(80) {
+WebConfig::WebConfig(WiFiManager& wifiManager, UARTManager& uartManager) 
+  : wifiManager(wifiManager), uartManager(uartManager), server(80) {
   // 构造函数
 }
 
@@ -293,6 +293,8 @@ void WebConfig::handleConnect() {
     if (connected) {
       // 密码正确，WiFi连接成功
       Serial.println("[配网] 密码验证成功！");
+      // 播放配网成功语音
+      uartManager.playConfigSuccess();
       
       // 保存WiFi信息
       wifiManager.saveWiFiCredentials(ssid.c_str(), password.c_str());
@@ -311,6 +313,8 @@ void WebConfig::handleConnect() {
     } else {
       // 密码错误，WiFi连接失败
       Serial.println("[配网] 密码验证失败！");
+      // 播放WiFi连接失败语音
+      uartManager.playWiFiConnectFailed();
       
       // 保持AP模式，让用户可以重新输入
       WiFi.mode(WIFI_AP);
