@@ -32,5 +32,7 @@ extern uint8_t entering_config_mode[];
 extern uint8_t config_mode_entered[];
 // 连接成功，设备即将重启
 extern uint8_t connected_device_restarting[];
+// 手动进入配网模式
+extern uint8_t manual_config_mode[];
 
 #endif // VOICE_COMMANDS_H

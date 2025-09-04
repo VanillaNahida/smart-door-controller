@@ -86,3 +86,8 @@ void UARTManager::playConfigModeEntered() {
 void UARTManager::playConnectedDeviceRestarting() {
   sendVoiceCommand(connected_device_restarting, 19);
 }
+
+// 发送手动进入配网模式语音
+void UARTManager::playManualConfigMode() {
+  sendVoiceCommand(manual_config_mode, 19);
+}

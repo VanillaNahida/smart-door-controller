@@ -53,6 +53,9 @@ public:
   
   // 发送连接成功，设备即将重启语音
   void playConnectedDeviceRestarting();
+
+  // 发送手动进入配网模式语音
+  void playManualConfigMode();
   
 private:
   // UART串口对象

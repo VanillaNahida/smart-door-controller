@@ -15,7 +15,6 @@ TaskHandle_t mainTaskHandle = NULL;
 TaskManager::TaskManager(WiFiManager& wifiManager, WebConfig& webConfig, UARTManager& uartManager)
   : wifiManager(wifiManager), webConfig(webConfig), uartManager(uartManager),
     wifiConnected(false), configMode(false) {
-  // 构造函数
 }
 
 TaskManager::~TaskManager() {
@@ -197,10 +196,28 @@ void TaskManager::mainTask(void* pvParameters) {
   bool lastConfigMode = taskManager->isConfigMode();
   String lastSSID = "";
   
+  // 初始化boot按键引脚（ESP32的boot按键通常连接到GPIO0）
+  const int BOOT_BUTTON_PIN = 0;
+  pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
+  
   while (true) {
     bool currentWiFiConnected = taskManager->isWiFiConnected();
     bool currentConfigMode = taskManager->isConfigMode();
     String currentSSID = currentWiFiConnected ? taskManager->wifiManager.getSSID() : "";
+    
+    // 检测boot按键是否被按下
+    if (digitalRead(BOOT_BUTTON_PIN) == LOW) {
+      Serial.println("检测到boot按键按下，正在进入配网模式...");
+      taskManager->setConfigMode(true);
+      taskManager->setWiFiConnected(false);
+      // 播放手动进入配网模式语音
+      taskManager->uartManager.playManualConfigMode();
+      
+      // 等待按键释放，避免重复触发
+      while (digitalRead(BOOT_BUTTON_PIN) == LOW) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+      }
+    }
     
     // 只在状态发生变化时输出系统状态信息
     if (currentWiFiConnected != lastWiFiConnected || 
