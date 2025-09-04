@@ -116,7 +116,7 @@ bool TaskManager::connectToSavedWiFi() {
     } else {
       Serial.println("WiFi连接失败");
       // 播放网络连接失败语音
-      uartManager.playConnectingNetworkFailed();
+      uartManager.playWiFiConnectFailed();
       vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
       return false;
     }
@@ -177,8 +177,24 @@ void TaskManager::wifiTask(void* pvParameters) {
         }
       }
     } else if (!taskManager->isConfigMode()) {
-      // WiFi未连接且不在配网模式下，尝试连接（避免与mainTask中的状态变化检测冲突）
-      // 这里不做任何操作，由状态变化检测触发连接
+      // WiFi未连接且不在配网模式下，尝试连接
+      reconnectionAttempts++;
+      Serial.printf("检测到WiFi未连接，尝试重连 (尝试 %d/%d)...\n", reconnectionAttempts, MAX_RECONNECTION_ATTEMPTS);
+      
+      // 尝试重新连接
+      if (taskManager->connectToSavedWiFi()) {
+        // 重连成功，重置计数器
+        reconnectionAttempts = 0;
+      } else if (reconnectionAttempts >= MAX_RECONNECTION_ATTEMPTS) {
+        // 达到最大重连次数后启动配网模式
+        Serial.println("达到最大重连次数，启动配网模式...");
+        // 播放进入配网模式语音
+        taskManager->uartManager.playEnteringConfigMode();
+        vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
+        taskManager->setConfigMode(true);
+        // 重置重连计数器
+        reconnectionAttempts = 0;
+      }
     }
     
     // 任务延迟
@@ -295,7 +311,7 @@ void TaskManager::mainTask(void* pvParameters) {
         taskManager->setWiFiConnected(false);
         // 播放网络连接失败语音
         taskManager->uartManager.playConnectingNetworkFailed();
-        vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
+        vTaskDelay(pdMS_TO_TICKS(3000)); // 等待语音播放完毕
         // 尝试重新连接WiFi
         taskManager->connectToSavedWiFi();
       }
@@ -315,7 +331,6 @@ void TaskManager::mainTask(void* pvParameters) {
       lastConfigMode = currentConfigMode;
       lastSSID = currentSSID;
     }
-    
     // 任务延迟
     vTaskDelay(pdMS_TO_TICKS(1000)); // 1秒检查一次状态变化
   }
