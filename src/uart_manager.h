@@ -56,6 +56,9 @@ public:
 
   // 发送手动进入配网模式语音
   void playManualConfigMode();
+
+  // 发送退出配网模式语音
+  void playExitConfigMode();
   
 private:
   // UART串口对象

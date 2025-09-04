@@ -207,11 +207,22 @@ void TaskManager::mainTask(void* pvParameters) {
     
     // 检测boot按键是否被按下
     if (digitalRead(BOOT_BUTTON_PIN) == LOW) {
-      Serial.println("检测到boot按键按下，正在进入配网模式...");
-      taskManager->setConfigMode(true);
-      taskManager->setWiFiConnected(false);
-      // 播放手动进入配网模式语音
-      taskManager->uartManager.playManualConfigMode();
+      if (currentConfigMode) {
+        // 当前已是配网模式，按下boot键退出配网模式
+        Serial.println("检测到boot按键按下，退出配网模式...");
+        taskManager->setConfigMode(false);
+        taskManager->setWiFiConnected(false);
+        // 播放退出配网模式语音
+        taskManager->uartManager.playExitConfigMode();
+        Serial.println("已退出配网模式，系统将重新尝试连接WiFi");
+      } else {
+        // 当前不是配网模式，按下boot键进入配网模式
+        Serial.println("检测到boot按键按下，正在进入配网模式...");
+        taskManager->setConfigMode(true);
+        taskManager->setWiFiConnected(false);
+        // 播放手动进入配网模式语音
+        taskManager->uartManager.playManualConfigMode();
+      }
       
       // 等待按键释放，避免重复触发
       while (digitalRead(BOOT_BUTTON_PIN) == LOW) {

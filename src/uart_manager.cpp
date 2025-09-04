@@ -91,3 +91,8 @@ void UARTManager::playConnectedDeviceRestarting() {
 void UARTManager::playManualConfigMode() {
   sendVoiceCommand(manual_config_mode, 19);
 }
+
+// 发送退出配网模式语音
+void UARTManager::playExitConfigMode() {
+  sendVoiceCommand(exit_config_mode, 19);
+}
