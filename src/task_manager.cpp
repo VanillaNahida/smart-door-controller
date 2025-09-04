@@ -1,0 +1,237 @@
+#include "task_manager.h"
+
+// 任务优先级定义
+const UBaseType_t WIFI_TASK_PRIORITY = 2;
+const UBaseType_t WEB_SERVER_TASK_PRIORITY = 1;
+const UBaseType_t MAIN_TASK_PRIORITY = 3;
+
+const UBaseType_t TASK_STACK_SIZE = 4096;
+
+// 任务句柄
+TaskHandle_t wifiTaskHandle = NULL;
+TaskHandle_t webServerTaskHandle = NULL;
+TaskHandle_t mainTaskHandle = NULL;
+
+TaskManager::TaskManager(WiFiManager& wifiManager, WebConfig& webConfig)
+  : wifiManager(wifiManager), webConfig(webConfig),
+    wifiConnected(false), configMode(false) {
+  // 构造函数
+}
+
+TaskManager::~TaskManager() {
+  // 析构函数，停止所有任务
+  stopAllTasks();
+}
+
+void TaskManager::initializeTasks() {
+  // 创建所有任务
+  xTaskCreate(
+    wifiTask,
+    "WiFi Task",
+    TASK_STACK_SIZE,
+    this,
+    WIFI_TASK_PRIORITY,
+    &wifiTaskHandle
+  );
+  
+  xTaskCreate(
+    webServerTask,
+    "Web Server Task",
+    TASK_STACK_SIZE,
+    this,
+    WEB_SERVER_TASK_PRIORITY,
+    &webServerTaskHandle
+  );
+  
+  xTaskCreate(
+    mainTask,
+    "Main Task",
+    TASK_STACK_SIZE,
+    this,
+    MAIN_TASK_PRIORITY,
+    &mainTaskHandle
+  );
+  
+  Serial.println("所有任务初始化完成");
+}
+
+void TaskManager::startAllTasks() {
+  // 任务已经在initializeTasks中创建并启动
+  Serial.println("所有任务已启动");
+}
+
+void TaskManager::stopAllTasks() {
+  // 删除所有任务
+  if (wifiTaskHandle != NULL) {
+    vTaskDelete(wifiTaskHandle);
+    wifiTaskHandle = NULL;
+  }
+  
+  if (webServerTaskHandle != NULL) {
+    vTaskDelete(webServerTaskHandle);
+    webServerTaskHandle = NULL;
+  }
+  
+  if (mainTaskHandle != NULL) {
+    vTaskDelete(mainTaskHandle);
+    mainTaskHandle = NULL;
+  }
+  
+  Serial.println("所有任务已停止");
+}
+
+bool TaskManager::isWiFiConnected() {
+  return wifiConnected;
+}
+
+void TaskManager::setWiFiConnected(bool connected) {
+  wifiConnected = connected;
+}
+
+bool TaskManager::isConfigMode() {
+  return configMode;
+}
+
+void TaskManager::setConfigMode(bool configMode) {
+  this->configMode = configMode;
+}
+
+
+
+void TaskManager::wifiTask(void* pvParameters) {
+  TaskManager* taskManager = (TaskManager*)pvParameters;
+  
+  // 尝试连接已保存的WiFi
+  String ssid = "";
+  String password = "";
+  
+  // 首先检查是否有保存的WiFi凭证
+  if (taskManager->wifiManager.loadWiFiCredentials(ssid, password)) {
+    Serial.println("尝试连接到已保存的WiFi网络...");
+    
+    // 连接WiFi
+    if (taskManager->wifiManager.connectToWiFi(ssid.c_str(), password.c_str())) {
+      taskManager->setWiFiConnected(true);
+      Serial.println("WiFi连接成功！");
+      Serial.print("IP地址: ");
+      Serial.println(taskManager->wifiManager.getIPAddress());
+    } else {
+      Serial.println("WiFi连接失败，启动配网模式...");
+      taskManager->setConfigMode(true);
+      taskManager->setWiFiConnected(false);
+    }
+  } else {
+    Serial.println("没有保存的WiFi凭证，启动配网模式...");
+    taskManager->setConfigMode(true);
+    taskManager->setWiFiConnected(false);
+  }
+  
+  while (true) {
+    // 检查WiFi连接状态
+    if (taskManager->isWiFiConnected()) {
+      if (!taskManager->wifiManager.isConnected()) {
+        Serial.println("WiFi连接已断开，尝试重连...");
+        taskManager->setWiFiConnected(false);
+        
+        // 尝试重新连接
+        if (taskManager->wifiManager.loadWiFiCredentials(ssid, password)) {
+          if (taskManager->wifiManager.connectToWiFi(ssid.c_str(), password.c_str())) {
+            taskManager->setWiFiConnected(true);
+            Serial.println("WiFi重新连接成功！");
+          } else {
+            Serial.println("WiFi重连失败，启动配网模式...");
+            taskManager->setConfigMode(true);
+          }
+        } else {
+          Serial.println("没有保存的WiFi凭证，启动配网模式...");
+          taskManager->setConfigMode(true);
+        }
+      }
+    }
+    
+    // 任务延迟
+    vTaskDelay(pdMS_TO_TICKS(5000)); // 5秒检查一次WiFi连接状态
+  }
+}
+
+void TaskManager::webServerTask(void* pvParameters) {
+  TaskManager* taskManager = (TaskManager*)pvParameters;
+  
+  while (true) {
+    // 检查是否需要启动配网模式
+    if (taskManager->isConfigMode()) {
+      // 启动配网门户
+      taskManager->webConfig.startConfigPortal();
+      
+      // 在配网模式下持续处理客户端请求，直到配网成功或超时
+      while (taskManager->isConfigMode() && !taskManager->webConfig.isTimeout()) {
+        taskManager->webConfig.handleClient();
+        vTaskDelay(pdMS_TO_TICKS(100)); // 100ms检查一次
+      }
+      
+      // 如果是超时退出配网模式，重启设备
+      if (taskManager->webConfig.isTimeout()) {
+        Serial.println("配网超时，重启设备...");
+        ESP.restart();
+      }
+    } else {
+      // 处理Web服务器客户端请求
+      taskManager->webConfig.handleClient();
+    }
+    
+    // 任务延迟
+    vTaskDelay(pdMS_TO_TICKS(100)); // 100ms检查一次
+  }
+}
+
+void TaskManager::mainTask(void* pvParameters) {
+  TaskManager* taskManager = (TaskManager*)pvParameters;
+  
+  // 上次的WiFi状态，用于状态变化监测
+  bool lastWiFiConnected = taskManager->isWiFiConnected();
+  bool lastConfigMode = taskManager->isConfigMode();
+  String lastSSID = "";
+  
+  while (true) {
+    bool currentWiFiConnected = taskManager->isWiFiConnected();
+    bool currentConfigMode = taskManager->isConfigMode();
+    String currentSSID = currentWiFiConnected ? taskManager->wifiManager.getSSID() : "";
+    
+    // 只在状态发生变化时输出系统状态信息
+    if (currentWiFiConnected != lastWiFiConnected || 
+        currentConfigMode != lastConfigMode || 
+        (currentWiFiConnected && currentSSID != lastSSID)) {
+      
+      Serial.println();
+      Serial.println("===================================");
+      Serial.println("             系统状态信息          ");
+      Serial.println("===================================");
+      
+      if (currentWiFiConnected) {
+        Serial.print("WiFi状态: 已连接到 ");
+        Serial.print(currentSSID);
+        Serial.print(" (信号强度: ");
+        Serial.print(taskManager->wifiManager.getRSSI());
+        Serial.println(" dBm)");
+        Serial.print("IP地址: ");
+        Serial.println(taskManager->wifiManager.getIPAddress());
+      } else if (currentConfigMode) {
+        Serial.println("WiFi状态: 配网模式");
+        Serial.print("配网门户IP地址: ");
+        Serial.println(taskManager->webConfig.getPortalIP());
+      } else {
+        Serial.println("WiFi状态: 未连接");
+      }
+      
+      Serial.println("===================================");
+      
+      // 更新状态记录
+      lastWiFiConnected = currentWiFiConnected;
+      lastConfigMode = currentConfigMode;
+      lastSSID = currentSSID;
+    }
+    
+    // 任务延迟
+    vTaskDelay(pdMS_TO_TICKS(1000)); // 1秒检查一次状态变化
+  }
+}
