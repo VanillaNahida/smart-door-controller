@@ -108,6 +108,9 @@ void TaskManager::wifiTask(void* pvParameters) {
   // 首先检查是否有保存的WiFi凭证
   if (taskManager->wifiManager.loadWiFiCredentials(ssid, password)) {
     Serial.println("尝试连接到已保存的WiFi网络...");
+    // 播放联网中，请稍后语音
+    taskManager->uartManager.playConnectingWiFi1();
+    vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
     
     // 连接WiFi
     if (taskManager->wifiManager.connectToWiFi(ssid.c_str(), password.c_str())) {
@@ -122,6 +125,8 @@ void TaskManager::wifiTask(void* pvParameters) {
     }
   } else {
     Serial.println("没有保存的WiFi凭证，启动配网模式...");
+    // 播放正在进入配网模式语音
+    taskManager->uartManager.playEnteringConfigMode();
     taskManager->setConfigMode(true);
     taskManager->setWiFiConnected(false);
   }

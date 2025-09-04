@@ -24,8 +24,11 @@ public:
   // 发送WiFi连接成功语音
   void playWiFiConnected();
   
+  // 发送联网中，请稍后语音
+  void playConnectingWiFi1();
+  
   // 发送WiFi连接中语音
-  void playConnectingWiFi();
+  void playConnectingWiFi2();
   
   // 发送WiFi连接失败语音
   void playWiFiConnectFailed();
@@ -41,6 +44,15 @@ public:
   
   // 发送正在重连服务器语音
   void playReconnectingServer();
+  
+  // 发送正在进入配网模式语音
+  void playEnteringConfigMode();
+  
+  // 发送已进入配网模式语音
+  void playConfigModeEntered();
+  
+  // 发送连接成功，设备即将重启语音
+  void playConnectedDeviceRestarting();
   
 private:
   // UART串口对象

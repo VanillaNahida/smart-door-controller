@@ -24,6 +24,13 @@ void setup() {
   // 播放欢迎语音
   uartManager.playWelcome();
   
+  // 在FreeRTOS中，在任务中应使用vTaskDelay而非delay函数
+  // 但在setup()函数这种非任务上下文中，可以继续使用delay
+  // 如果需要在FreeRTOS任务中增加延时，应使用以下方式：
+  // vTaskDelay(pdMS_TO_TICKS(延时毫秒数));
+  // 确保语音播放完毕
+  delay(4000);
+
   // 初始化并启动所有任务
   taskManager.initializeTasks();
   

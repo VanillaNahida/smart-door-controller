@@ -29,48 +29,60 @@ void UARTManager::sendVoiceCommand(uint8_t* command, size_t length) {
 
 // 发送欢迎语
 void UARTManager::playWelcome() {
-  // 手动指定数组大小（根据voice_commands.cpp中的定义）
   sendVoiceCommand(welcome, 18);
 }
 
 // 发送WiFi连接成功语音
 void UARTManager::playWiFiConnected() {
-  // 手动指定数组大小（根据voice_commands.cpp中的定义）
   sendVoiceCommand(wireless_network_connected, 18);
 }
 
+// 发送联网中，请稍后语音
+void UARTManager::playConnectingWiFi1() {
+  sendVoiceCommand(connecting_wireless_network, 18);
+}
+
 // 发送WiFi连接中语音
-void UARTManager::playConnectingWiFi() {
-  // 手动指定数组大小（根据voice_commands.cpp中的定义）
+void UARTManager::playConnectingWiFi2() {
   sendVoiceCommand(connecting_wireless_network, 18);
 }
 
 // 发送WiFi连接失败语音
 void UARTManager::playWiFiConnectFailed() {
-  // 手动指定数组大小（根据voice_commands.cpp中的定义）
   sendVoiceCommand(connecting_network_failed, 18);
 }
 
 // 发送配网成功语音
 void UARTManager::playConfigSuccess() {
-  // 手动指定数组大小（根据voice_commands.cpp中的定义）
   sendVoiceCommand(connecting_sucessfully, 18);
 }
 
 // 发送服务器连接成功语音
 void UARTManager::playServerConnected() {
-  // 手动指定数组大小（根据voice_commands.cpp中的定义）
   sendVoiceCommand(connected_to_server, 18);
 }
 
 // 发送服务器断开连接语音
 void UARTManager::playServerDisconnected() {
-  // 手动指定数组大小（根据voice_commands.cpp中的定义）
   sendVoiceCommand(disconnected_from_server, 18);
 }
 
 // 发送正在重连服务器语音
 void UARTManager::playReconnectingServer() {
-  // 手动指定数组大小（根据voice_commands.cpp中的定义）
   sendVoiceCommand(reconnecting_to_server, 19);
+}
+
+// 发送正在进入配网模式语音
+void UARTManager::playEnteringConfigMode() {
+  sendVoiceCommand(entering_config_mode, 19);
+}
+
+// 发送已进入配网模式语音
+void UARTManager::playConfigModeEntered() {
+  sendVoiceCommand(config_mode_entered, 19);
+}
+
+// 发送连接成功，设备即将重启语音
+void UARTManager::playConnectedDeviceRestarting() {
+  sendVoiceCommand(connected_device_restarting, 19);
 }

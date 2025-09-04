@@ -33,6 +33,8 @@ void WebConfig::startConfigPortal() {
   Serial.println("===================================");
   Serial.println("            配网模式已启动         ");
   Serial.println("===================================");
+  // 播放已进入配网模式语音
+  uartManager.playConfigModeEntered();
   Serial.print("[配网] 接入点SSID: ");
   Serial.println(AP_SSID);
   Serial.print("[配网] 接入点IP: ");
@@ -293,8 +295,8 @@ void WebConfig::handleConnect() {
     if (connected) {
       // 密码正确，WiFi连接成功
       Serial.println("[配网] 密码验证成功！");
-      // 播放配网成功语音
-      uartManager.playConfigSuccess();
+      // 播放连接成功，设备即将重启语音
+      uartManager.playConnectedDeviceRestarting();
       
       // 保存WiFi信息
       wifiManager.saveWiFiCredentials(ssid.c_str(), password.c_str());

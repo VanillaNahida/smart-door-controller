@@ -26,5 +26,11 @@ extern uint8_t connecting_wireless_network[];
 extern uint8_t connecting_wireless_network_2[];
 // 正在重连服务器
 extern uint8_t reconnecting_to_server[];
+// 正在进入配网模式
+extern uint8_t entering_config_mode[];
+// 已进入配网模式
+extern uint8_t config_mode_entered[];
+// 连接成功，设备即将重启
+extern uint8_t connected_device_restarting[];
 
 #endif // VOICE_COMMANDS_H
