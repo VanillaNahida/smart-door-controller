@@ -115,6 +115,9 @@ bool TaskManager::connectToSavedWiFi() {
       return true;
     } else {
       Serial.println("WiFi连接失败");
+      // 播放网络连接失败语音
+      uartManager.playConnectingNetworkFailed();
+      vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
       return false;
     }
   } else {
