@@ -3,7 +3,7 @@
 
 #include <WebServer.h>
 #include "wifi_manager.h"
-#include "uart_manager.h"
+#include "hardware/uart_manager.h"
 
 // Web配网类
 class WebConfig {

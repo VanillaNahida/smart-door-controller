@@ -1,9 +1,10 @@
 #include <Arduino.h>
 #include <ArduinoLog.h>
-#include "wifi_manager.h"
-#include "web_config.h"
-#include "task_manager.h"
-#include "uart_manager.h"
+#include <PubSubClient.h>
+#include "network/wifi_manager.h"
+#include "network/web_config.h"
+#include "core/task_manager.h"
+#include "hardware/uart_manager.h"
 
 // 创建全局对象
 WiFiManager wifiManager;

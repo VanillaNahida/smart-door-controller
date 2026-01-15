@@ -2,7 +2,7 @@
 #define UART_MANAGER_H
 
 #include <HardwareSerial.h>
-#include "voice_commands.h"
+#include "audio/voice_commands.h"
 
 class UARTManager {
 public:

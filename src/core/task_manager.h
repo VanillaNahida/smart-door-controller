@@ -3,9 +3,9 @@
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#include "wifi_manager.h"
-#include "web_config.h"
-#include "uart_manager.h"
+#include "network/wifi_manager.h"
+#include "network/web_config.h"
+#include "hardware/uart_manager.h"
 
 // 任务优先级定义
 extern const UBaseType_t WIFI_TASK_PRIORITY;
