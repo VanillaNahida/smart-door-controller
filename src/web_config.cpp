@@ -1,5 +1,6 @@
 #include "web_config.h"
 #include <WiFi.h>
+#include <ArduinoLog.h>
 
 WebConfig::WebConfig(WiFiManager& wifiManager, UARTManager& uartManager) 
   : wifiManager(wifiManager), uartManager(uartManager), server(80) {
@@ -29,18 +30,12 @@ void WebConfig::startConfigPortal() {
   scanWiFiNetworks();
   
   IPAddress apIP = WiFi.softAPIP();
-  Serial.println();
-  Serial.println("===================================");
-  Serial.println("            配网模式已启动         ");
-  Serial.println("===================================");
+  Log.notice("[web_config] 配网模式已启动\n");
   // 播放已进入配网模式语音
   uartManager.playConfigModeEntered();
-  Serial.print("[配网] 接入点SSID: ");
-  Serial.println(AP_SSID);
-  Serial.print("[配网] 接入点IP: ");
-  Serial.println(apIP);
-  Serial.println("[配网] 请连接此WiFi，在浏览器访问 192.168.4.1");
-  Serial.println("===================================");
+  Log.notice("[web_config] 接入点SSID: %s\n", AP_SSID);
+  Log.notice("[web_config] 接入点IP: %s\n", apIP.toString().c_str());
+  Log.notice("[web_config] 请连接此WiFi，在浏览器访问 192.168.4.1\n");
 }
 
 void WebConfig::handleClient() {
@@ -73,9 +68,7 @@ String WebConfig::scanWiFiNetworks() {
   }
   
   // 只输出扫描结果统计，不输出每个网络的详细信息
-  Serial.print("[WiFi扫描] 发现 ");
-  Serial.print(n);
-  Serial.println(" 个WiFi网络");
+  Log.notice("[web_config] 发现 %d 个WiFi网络\n", n);
   
   return wifiList;
 }
@@ -264,13 +257,9 @@ void WebConfig::handleConnect() {
     String ssid = server.arg("ssid");
     String password = server.arg("password");
     
-    Serial.println();
-    Serial.println("===================================");
-    Serial.println("            收到配网请求          ");
-    Serial.println("===================================");
-    Serial.print("[配网] SSID: ");
-    Serial.println(ssid);
-    Serial.println("[配网] 正在验证WiFi密码...");
+    Log.notice("[web_config] 收到配网请求\n");
+    Log.notice("[web_config] SSID: %s\n", ssid.c_str());
+    Log.notice("[web_config] 正在验证WiFi密码...\n");
     
     // 切换到AP+STA模式，同时保持配网热点和尝试连接目标WiFi
     WiFi.mode(WIFI_AP_STA);
@@ -290,7 +279,7 @@ void WebConfig::handleConnect() {
     
     if (connected) {
       // 密码正确，WiFi连接成功
-      Serial.println("[配网] 密码验证成功！");
+      Log.notice("[web_config] 密码验证成功！\n");
       // 播放连接成功，设备即将重启语音
       uartManager.playConnectedDeviceRestarting();
       
@@ -303,14 +292,13 @@ void WebConfig::handleConnect() {
       // 等待3秒让客户端收到响应
       delay(3000);
       
-      Serial.println("[配网] 配置完成，重启设备...");
-      Serial.println("===================================");
+      Log.notice("[web_config] 配置完成，重启设备...\n");
       
       // 重启设备以应用新的WiFi设置
       ESP.restart();
     } else {
       // 密码错误，WiFi连接失败
-      Serial.println("[配网] 密码验证失败！");
+      Log.notice("[web_config] 密码验证失败！\n");
       // 播放WiFi连接失败语音
       uartManager.playWiFiConnectFailed();
       
@@ -320,8 +308,7 @@ void WebConfig::handleConnect() {
       // 发送失败响应给客户端
       server.send(200, "application/json", "{\"success\":false,\"message\":\"无法连接到WiFi，请检查密码是否正确\"}");
       
-      Serial.println("[配网] 请重新输入WiFi信息");
-      Serial.println("===================================");
+      Log.notice("[web_config] 请重新输入WiFi信息\n");
       
       // 重新扫描WiFi网络
       scanWiFiNetworks();
