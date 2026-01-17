@@ -5,7 +5,9 @@
 #include <freertos/task.h>
 #include "network/wifi_manager.h"
 #include "network/web_config.h"
+#include "network/mqtt.h"
 #include "hardware/uart_manager.h"
+#include "hardware/gpio.h"
 
 // 任务优先级定义
 extern const UBaseType_t WIFI_TASK_PRIORITY;
@@ -49,9 +51,13 @@ private:
   WiFiManager& wifiManager;      // 引用WiFi管理器
   WebConfig& webConfig;         // 引用Web配置器
   UARTManager& uartManager;     // 引用UART管理器
+  MQTTManager* mqttManager;     // MQTT管理器指针
+  WiFiClient wifiClient;         // WiFi客户端，用于MQTT连接
+  GPIOManager* gpioManager;      // GPIO管理器指针
   
   bool wifiConnected;           // WiFi连接状态
   bool configMode;              // 配网模式标志
+  bool mqttConnected;           // MQTT连接状态
   
   // WiFi管理任务
   static void wifiTask(void* pvParameters);
@@ -61,6 +67,10 @@ private:
   
   // 主任务
   static void mainTask(void* pvParameters);
+  
+  // MQTT回调函数
+  static void mqttConnectionCallback(bool connected, const char* reason);
+  static void mqttMessageCallback(const char* topic, const byte* payload, unsigned int length);
 };
 
 #endif // TASK_MANAGER_H

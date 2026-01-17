@@ -24,7 +24,7 @@ void setup() {
   uartManager.initialize();
   
   Log.notice("[main] 智能门锁控制器启动中...\n");
-  Log.notice("[main] 版本: 1.0.0 (FreeRTOS任务管理)\n");
+  Log.notice("[main] Version: 1.0.1 Powered By FreeRTOS\n");
   
   // 播放欢迎语音
   uartManager.playWelcome();

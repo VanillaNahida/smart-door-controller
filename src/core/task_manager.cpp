@@ -1,5 +1,7 @@
 #include "task_manager.h"
+#include "hardware/gpio.h"
 #include <ArduinoLog.h>
+#include <ArduinoJson.h>
 
 // 任务优先级定义
 const UBaseType_t WIFI_TASK_PRIORITY = 2;
@@ -13,14 +15,51 @@ TaskHandle_t wifiTaskHandle = NULL;
 TaskHandle_t webServerTaskHandle = NULL;
 TaskHandle_t mainTaskHandle = NULL;
 
+// 全局TaskManager实例指针，用于静态回调函数
+static TaskManager* globalTaskManager = NULL;
+
 TaskManager::TaskManager(WiFiManager& wifiManager, WebConfig& webConfig, UARTManager& uartManager)
   : wifiManager(wifiManager), webConfig(webConfig), uartManager(uartManager),
-    wifiConnected(false), configMode(false) {
+    wifiConnected(false), configMode(false), mqttConnected(false) {
+  // 保存全局实例指针
+  globalTaskManager = this;
+  
+  // 初始化GPIO管理器
+  gpioManager = new GPIOManager();
+  gpioManager->initialize();
+  
+  // 初始化MQTT管理器
+  mqttManager = new MQTTManager();
+  mqttManager->initialize(wifiClient);
+  
+  // 设置MQTT连接状态回调
+  mqttManager->setConnectionCallback(&TaskManager::mqttConnectionCallback);
+  
+  // 设置MQTT消息回调
+  mqttManager->setMessageCallback(&TaskManager::mqttMessageCallback);
+  
+  // 添加订阅主题
+  mqttManager->addSubscriptionTopic("smart-door/command", 1);
+  mqttManager->addSubscriptionTopic("smart-door/status", 0);
+  
+  Log.notice("MQTT管理器初始化完成\n");
 }
 
 TaskManager::~TaskManager() {
   // 析构函数，停止所有任务
   stopAllTasks();
+  
+  // 释放MQTT管理器资源
+  if (mqttManager) {
+    delete mqttManager;
+    mqttManager = NULL;
+  }
+  
+  // 释放GPIO管理器资源
+  if (gpioManager) {
+    delete gpioManager;
+    gpioManager = NULL;
+  }
 }
 
 void TaskManager::initializeTasks() {
@@ -286,6 +325,13 @@ void TaskManager::mainTask(void* pvParameters) {
             Log.notice("[task_manager] IP地址: %s\n", taskManager->wifiManager.getIPAddress().c_str());
             // 播放WiFi连接成功语音
             taskManager->uartManager.playWiFiConnected();
+            
+            // WiFi连接成功，启动MQTT连接
+            if (!taskManager->mqttConnected) {
+              Log.notice("[task_manager] WiFi连接成功，开始连接MQTT服务器...\n");
+              // 使用默认的MQTT服务器参数
+              taskManager->mqttManager->connect("mqtt.example.com", 1883, "smart-door-controller", "username", "password");
+            }
           } else {
             Log.notice("[task_manager] WiFi状态: 连接状态异常\n");
           }
@@ -313,7 +359,121 @@ void TaskManager::mainTask(void* pvParameters) {
       lastConfigMode = currentConfigMode;
       lastSSID = currentSSID;
     }
+    // 处理MQTT消息和重连
+    if (taskManager->mqttManager) {
+      taskManager->mqttManager->loop();
+    }
+    
     // 任务延迟
     vTaskDelay(pdMS_TO_TICKS(1000)); // 1秒检查一次状态变化
+  }
+}
+
+// MQTT连接状态回调函数
+void TaskManager::mqttConnectionCallback(bool connected, const char* reason) {
+  if (globalTaskManager) {
+    globalTaskManager->mqttConnected = connected;
+    Log.notice("[task_manager] MQTT连接状态变化: %s, 原因: %s\n", connected ? "已连接" : "未连接", reason);
+    
+    // 根据连接状态播放相应的语音
+    if (connected) {
+      // 播放服务器连接成功语音
+      globalTaskManager->uartManager.playServerConnected();
+    } else {
+      // 播放服务器断开连接语音
+      globalTaskManager->uartManager.playServerDisconnected();
+    }
+  }
+}
+
+// MQTT消息回调函数
+void TaskManager::mqttMessageCallback(const char* topic, const byte* payload, unsigned int length) {
+  if (globalTaskManager) {
+    // 1. 消息接收验证：确保payload和length有效
+    if (!payload || length == 0) {
+      Log.error("[task_manager] 收到空MQTT消息\n");
+      return;
+    }
+    
+    // 先复制到临时数组，用于日志输出
+    char tempLog[64];
+    int logLength = length > 60 ? 60 : length;
+    memcpy(tempLog, payload, logLength);
+    tempLog[logLength] = '\0';
+    Log.notice("[task_manager] 收到MQTT消息，主题: %s, 长度: %d, 内容：%s\n", topic, length, tempLog);
+    
+    // 检查是否是smart-door/command主题
+    if (strcmp(topic, "smart-door/command") == 0) {
+      Log.notice("[task_manager] 收到命令消息，开始解析...\n");
+      
+      // 转换payload为字符串
+      char message[256];
+      if (length >= sizeof(message)) {
+        Log.error("[task_manager] 消息长度超过限制\n");
+        return;
+      }
+      memcpy(message, payload, length);
+      message[length] = '\0';
+      
+      // 2. 尝试解析消息，支持标准JSON和非标准JSON格式
+      bool hasValidFormat = false;
+      char action[32] = {0};
+      
+      // 3. 首先尝试使用ArduinoJson库解析标准JSON
+      const int JSON_BUFFER_SIZE = 128;
+      StaticJsonDocument<JSON_BUFFER_SIZE> doc;
+      DeserializationError error = deserializeJson(doc, message);
+      
+      if (!error) {
+        // 标准JSON解析成功
+        const char* jsonAction = doc["action"];
+        if (jsonAction) {
+          strncpy(action, jsonAction, sizeof(action) - 1);
+          hasValidFormat = true;
+          Log.notice("[task_manager] 标准JSON解析成功，action: %s\n", action);
+        }
+      } else {
+        // 4. 标准JSON解析失败，尝试解析非标准JSON格式（如{action:on}）
+        Log.notice("[task_manager] 标准JSON解析失败，尝试解析非标准格式...\n");
+        
+        // 查找action字段
+        char* actionStart = strstr(message, "action:");
+        if (actionStart) {
+          actionStart += 7; // 跳过 action:  
+          
+          // 查找action值的结束位置
+          char* actionEnd = strpbrk(actionStart, ",}\t\n\r ");
+          if (actionEnd || *actionStart != '\0') {
+            int actionLength = actionEnd ? (actionEnd - actionStart) : strlen(actionStart);
+            if (actionLength > 0 && actionLength < sizeof(action)) {
+              memcpy(action, actionStart, actionLength);
+              action[actionLength] = '\0';
+              hasValidFormat = true;
+              Log.notice("[task_manager] 非标准JSON解析成功，action: %s\n", action);
+            }
+          }
+        }
+      }
+      
+      // 5. 验证action值是否有效
+      if (hasValidFormat) {
+        if (strcmp(action, "on") == 0 || strcmp(action, "off") == 0 ||
+            strcmp(action, "stop") == 0 || strcmp(action, "lock") == 0) {
+          Log.notice("[task_manager] 解析到有效的action: %s\n", action);
+          
+          // 6. 执行有效的GPIO动作
+          if (globalTaskManager->gpioManager) {
+            globalTaskManager->gpioManager->executeAction(action);
+          }
+        } else {
+          Log.error("[task_manager] 无效的action值: %s\n", action);
+          Log.notice("[task_manager] 有效的action值为: on, off, stop, lock\n");
+        }
+      } else {
+        // 7. 错误处理：给出明确提示
+        Log.error("[task_manager] 消息格式错误，无法解析: %s\n", message);
+        Log.notice("[task_manager] 支持的格式: {\"action\":\"on\"} 或 {action:on}\n");
+      }
+    }
   }
 }

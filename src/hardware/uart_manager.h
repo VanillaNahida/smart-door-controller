@@ -62,6 +62,9 @@ public:
 
   // 发送网络连接失败语音
   void playConnectingNetworkFailed();
+
+  // 发送无法连接到服务器提示语音
+  void playConnectingNetworkFailedPrompt();
   
 private:
   // UART串口对象

@@ -101,3 +101,8 @@ void UARTManager::playExitConfigMode() {
 void UARTManager::playConnectingNetworkFailed() {
   sendVoiceCommand(connecting_network_failed, 19);
 }
+
+// 发送无法连接到服务器提示语音
+void UARTManager::playConnectingNetworkFailedPrompt() {
+  sendVoiceCommand(connecting_network_failed_prompt, 18);
+}
