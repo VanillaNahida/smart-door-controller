@@ -71,6 +71,9 @@ private:
   // MQTT回调函数
   static void mqttConnectionCallback(bool connected, const char* reason);
   static void mqttMessageCallback(const char* topic, const byte* payload, unsigned int length);
+  
+  // 解析MQTT消息中的action字段
+  static bool parseMqttAction(const char* message, char* action, size_t actionSize);
 };
 
 #endif // TASK_MANAGER_H

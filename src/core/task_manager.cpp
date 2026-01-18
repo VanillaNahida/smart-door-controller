@@ -1,7 +1,6 @@
 #include "task_manager.h"
 #include "hardware/gpio.h"
 #include <ArduinoLog.h>
-#include <ArduinoJson.h>
 
 // 任务优先级定义
 const UBaseType_t WIFI_TASK_PRIORITY = 2;
@@ -42,7 +41,70 @@ TaskManager::TaskManager(WiFiManager& wifiManager, WebConfig& webConfig, UARTMan
   mqttManager->addSubscriptionTopic("smart-door/command", 1);
   mqttManager->addSubscriptionTopic("smart-door/status", 0);
   
-  Log.notice("MQTT管理器初始化完成\n");
+  Log.notice("[task_manager] MQTT管理器初始化完成\n");
+}
+
+/**
+ * 解析MQTT消息中的action字段
+ * @param message 消息字符串
+ * @param action 输出参数，存储解析出的action值
+ * @return 是否解析成功
+ */
+bool TaskManager::parseMqttAction(const char* message, char* action, size_t actionSize) {
+  if (!message || !action || actionSize == 0) {
+    return false;
+  }
+  
+  // 查找action字段，支持多种格式
+  char* actionStart = strstr(message, "action:");
+  if (!actionStart) {
+    // 尝试查找带引号的格式 "action":
+    actionStart = strstr(message, "\"action\":");
+    if (actionStart) {
+      actionStart += 9; // 跳过 "action":
+    }
+  } else {
+    actionStart += 7; // 跳过 action:
+  }
+  
+  if (!actionStart) {
+    return false;
+  }
+  
+  // 跳过可能的空格
+  while (*actionStart == ' ' || *actionStart == '\t') {
+    actionStart++;
+  }
+  
+  // 处理带引号的值
+  bool quoted = false;
+  if (*actionStart == '"') {
+    quoted = true;
+    actionStart++;
+  }
+  
+  // 查找action值的结束位置
+  char* actionEnd;
+  if (quoted) {
+    actionEnd = strchr(actionStart, '"');
+  } else {
+    actionEnd = strpbrk(actionStart, ",}\t\n\r ");
+  }
+  
+  if (!actionEnd && *actionStart == '\0') {
+    return false;
+  }
+  
+  int actionLength = actionEnd ? (actionEnd - actionStart) : strlen(actionStart);
+  if (actionLength <= 0 || actionLength >= actionSize) {
+    return false;
+  }
+  
+  // 复制action值
+  memcpy(action, actionStart, actionLength);
+  action[actionLength] = '\0';
+  
+  return true;
 }
 
 TaskManager::~TaskManager() {
@@ -415,53 +477,22 @@ void TaskManager::mqttMessageCallback(const char* topic, const byte* payload, un
       memcpy(message, payload, length);
       message[length] = '\0';
       
-      // 2. 尝试解析消息，支持标准JSON和非标准JSON格式
+      // 2. 使用封装的函数解析action字段
       bool hasValidFormat = false;
       char action[32] = {0};
       
-      // 3. 首先尝试使用ArduinoJson库解析标准JSON
-      const int JSON_BUFFER_SIZE = 128;
-      StaticJsonDocument<JSON_BUFFER_SIZE> doc;
-      DeserializationError error = deserializeJson(doc, message);
-      
-      if (!error) {
-        // 标准JSON解析成功
-        const char* jsonAction = doc["action"];
-        if (jsonAction) {
-          strncpy(action, jsonAction, sizeof(action) - 1);
-          hasValidFormat = true;
-          Log.notice("[task_manager] 标准JSON解析成功，action: %s\n", action);
-        }
-      } else {
-        // 4. 标准JSON解析失败，尝试解析非标准JSON格式（如{action:on}）
-        Log.notice("[task_manager] 标准JSON解析失败，尝试解析非标准格式...\n");
-        
-        // 查找action字段
-        char* actionStart = strstr(message, "action:");
-        if (actionStart) {
-          actionStart += 7; // 跳过 action:  
-          
-          // 查找action值的结束位置
-          char* actionEnd = strpbrk(actionStart, ",}\t\n\r ");
-          if (actionEnd || *actionStart != '\0') {
-            int actionLength = actionEnd ? (actionEnd - actionStart) : strlen(actionStart);
-            if (actionLength > 0 && actionLength < sizeof(action)) {
-              memcpy(action, actionStart, actionLength);
-              action[actionLength] = '\0';
-              hasValidFormat = true;
-              Log.notice("[task_manager] 非标准JSON解析成功，action: %s\n", action);
-            }
-          }
-        }
+      if (parseMqttAction(message, action, sizeof(action))) {
+        hasValidFormat = true;
+        Log.notice("[task_manager] 解析成功，action: %s\n", action);
       }
       
-      // 5. 验证action值是否有效
+      // 3. 验证action值是否有效
       if (hasValidFormat) {
         if (strcmp(action, "on") == 0 || strcmp(action, "off") == 0 ||
             strcmp(action, "stop") == 0 || strcmp(action, "lock") == 0) {
           Log.notice("[task_manager] 解析到有效的action: %s\n", action);
           
-          // 6. 执行有效的GPIO动作
+          // 4. 执行有效的GPIO动作
           if (globalTaskManager->gpioManager) {
             globalTaskManager->gpioManager->executeAction(action);
           }
@@ -470,7 +501,7 @@ void TaskManager::mqttMessageCallback(const char* topic, const byte* payload, un
           Log.notice("[task_manager] 有效的action值为: on, off, stop, lock\n");
         }
       } else {
-        // 7. 错误处理：给出明确提示
+        // 5. 错误处理：给出明确提示
         Log.error("[task_manager] 消息格式错误，无法解析: %s\n", message);
         Log.notice("[task_manager] 支持的格式: {\"action\":\"on\"} 或 {action:on}\n");
       }
