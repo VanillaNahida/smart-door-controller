@@ -7,7 +7,7 @@ MQTTManager::MQTTManager() : client(NULL), wifiClient(NULL), messageCallback(NUL
                              connectionCallback(NULL), connected(false), lastReconnectAttempt(0), 
                              reconnectInterval(5000), useExponentialBackoff(true), 
                              currentBackoffInterval(MIN_BACKOFF_INTERVAL), 
-                             subscriptionTopicCount(0) {
+                             subscriptionTopicCount(0), reconnectEnabled(true) {
   // 保存全局实例指针
   globalMqttManager = this;
   
@@ -117,6 +117,23 @@ void MQTTManager::disconnect() {
   connected = false;
 }
 
+void MQTTManager::stopConnection() {
+  if (client && client->connected()) {
+    client->disconnect();
+    Log.notice("[mqtt] MQTT连接已断开\n");
+  }
+  connected = false;
+  reconnectEnabled = false; // 停止重连任务
+  Log.notice("[mqtt] MQTT重连任务已停止\n");
+}
+
+void MQTTManager::startConnection() {
+  reconnectEnabled = true; // 开启重连任务
+  lastReconnectAttempt = 0; // 重置重连计时器
+  currentBackoffInterval = MIN_BACKOFF_INTERVAL; // 重置退避间隔
+  Log.notice("[mqtt] MQTT重连任务已开启\n");
+}
+
 bool MQTTManager::isConnected() {
   if (client) {
     connected = client->connected();
@@ -224,7 +241,7 @@ void MQTTManager::setExponentialBackoff(bool enable) {
 }
 
 void MQTTManager::handleReconnect() {
-  if (!client || !wifiClient) {
+  if (!client || !wifiClient || !reconnectEnabled) {
     return;
   }
   

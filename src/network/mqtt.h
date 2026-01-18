@@ -22,6 +22,8 @@ public:
   bool connect(const char* server, uint16_t port, const char* clientId, 
                const char* username = NULL, const char* password = NULL);
   void disconnect();
+  void stopConnection();
+  void startConnection();
   bool isConnected();
 
   // 订阅发布
@@ -71,6 +73,7 @@ private:
   unsigned long currentBackoffInterval;
   const unsigned long MAX_BACKOFF_INTERVAL = 30000; // 最大重连间隔30秒
   const unsigned long MIN_BACKOFF_INTERVAL = 1000;  // 最小重连间隔1秒
+  bool reconnectEnabled;
 
   // 回调函数
   MQTTConnectionCallback connectionCallback;

@@ -203,18 +203,25 @@ bool TaskManager::connectToSavedWiFi() {
   String password = "";
   
   if (wifiManager.loadWiFiCredentials(ssid, password)) {
-    Log.notice("[task_manager] 尝试连接到已保存的WiFi网络...\n");
+    if (ssid.isEmpty() || password.isEmpty()) {
+      Log.error("[task_manager] 保存的WiFi凭证为空\n");
+      return false;
+    }
+    
+    Log.notice("[task_manager] 尝试连接到已保存的WiFi网络: %s\n", ssid.c_str());
     // 播放联网中，请稍后语音
     uartManager.playConnectingWiFi1();
     vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
     
-    // 连接WiFi
-    if (wifiManager.connectToWiFi(ssid.c_str(), password.c_str())) {
+    // 连接WiFi，使用自定义参数：3次重试，25秒超时
+    if (wifiManager.connectToWiFi(ssid.c_str(), password.c_str(), 3, 25000)) {
       setWiFiConnected(true);
       Log.notice("[task_manager] WiFi连接成功！\n");
+      // 播放网络连接成功语音
+      // 这里因为在MQTT里播放过了，所以不再播放
       return true;
     } else {
-      Log.notice("[task_manager] WiFi连接失败\n");
+      Log.error("[task_manager] WiFi连接失败\n");
       // 播放网络连接失败语音
       uartManager.playWiFiConnectFailed();
       vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
@@ -229,8 +236,31 @@ bool TaskManager::connectToSavedWiFi() {
 void TaskManager::wifiTask(void* pvParameters) {
   TaskManager* taskManager = (TaskManager*)pvParameters;
   
-  // 尝试连接已保存的WiFi
-  if (!taskManager->connectToSavedWiFi()) {
+  // 初始连接重试计数器
+  int initialConnectionAttempts = 0;
+  const int MAX_INITIAL_CONNECTION_ATTEMPTS = 3; // 最大初始连接尝试次数
+  
+  // 尝试连接已保存的WiFi，最多尝试MAX_INITIAL_CONNECTION_ATTEMPTS次
+  bool initialConnected = false;
+  while (initialConnectionAttempts < MAX_INITIAL_CONNECTION_ATTEMPTS) {
+    if (taskManager->connectToSavedWiFi()) {
+      initialConnected = true;
+      break;
+    } else {
+      initialConnectionAttempts++;
+      Log.notice("[task_manager] 初始WiFi连接尝试 %d/%d 失败\n", initialConnectionAttempts, MAX_INITIAL_CONNECTION_ATTEMPTS);
+      
+      if (initialConnectionAttempts < MAX_INITIAL_CONNECTION_ATTEMPTS) {
+        // 重试前延迟，避免过于频繁
+        unsigned long delayMs = 2000 * (1 << initialConnectionAttempts); // 指数退避
+        if (delayMs > 10000) delayMs = 10000; // 最大10秒
+        Log.notice("[task_manager] 将在%d毫秒后重试初始连接...\n", delayMs);
+        vTaskDelay(pdMS_TO_TICKS(delayMs));
+      }
+    }
+  }
+  
+  if (!initialConnected) {
     Log.notice("[task_manager] WiFi连接失败或没有保存的凭证，启动配网模式...\n");
     // 播放正在进入配网模式语音
     taskManager->uartManager.playEnteringConfigMode();
@@ -338,16 +368,43 @@ void TaskManager::mainTask(void* pvParameters) {
   const int BOOT_BUTTON_PIN = 0;
   pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
   
+  // 按键状态变量
+  bool buttonPressed = false;
+  unsigned long buttonPressTime = 0;
+  const unsigned long DEBOUNCE_TIME = 50; // 按键去抖时间
+  
   while (true) {
     bool currentWiFiConnected = taskManager->isWiFiConnected();
     bool currentConfigMode = taskManager->isConfigMode();
     String currentSSID = currentWiFiConnected ? taskManager->wifiManager.getSSID() : "";
     
-    // 检测boot按键是否被按下
-    if (digitalRead(BOOT_BUTTON_PIN) == LOW) {
+    // 检测boot按键是否被按下（带去抖）
+    bool reading = digitalRead(BOOT_BUTTON_PIN) == LOW;
+    
+    if (reading != buttonPressed) {
+      buttonPressTime = millis();
+      buttonPressed = reading;
+    }
+    
+    if (buttonPressed && (millis() - buttonPressTime > DEBOUNCE_TIME)) {
+      // 立即停止MQTT服务，防止在状态切换过程中触发重连
+      if (taskManager->mqttManager) {
+        Log.notice("[task_manager] 立即停止MQTT服务...\n");
+        taskManager->mqttManager->stopConnection();
+        // 添加短暂延迟，确保MQTT断开操作完成
+        vTaskDelay(pdMS_TO_TICKS(100));
+      }
+      
       if (currentConfigMode) {
         // 当前已是配网模式，按下boot键退出配网模式
         Log.notice("[task_manager] 检测到boot按键按下，退出配网模式...\n");
+        
+        // 断开WiFi连接（如果已连接）
+        if (taskManager->wifiManager.isConnected()) {
+          Log.notice("[task_manager] 断开WiFi连接...\n");
+          taskManager->wifiManager.disconnect();
+        }
+        
         taskManager->setConfigMode(false);
         taskManager->setWiFiConnected(false);
         // 播放退出配网模式语音
@@ -355,21 +412,37 @@ void TaskManager::mainTask(void* pvParameters) {
         Log.notice("[task_manager] 已退出配网模式，系统将重新尝试连接WiFi\n");
         vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
         
+        // 重新启动MQTT连接
+        if (taskManager->mqttManager) {
+          taskManager->mqttManager->startConnection();
+        }
+        
         // 立即尝试连接已保存的WiFi
         taskManager->connectToSavedWiFi();
       } else {
         // 当前不是配网模式，按下boot键进入配网模式
         Log.notice("[task_manager] 检测到boot按键按下，正在进入配网模式...\n");
+        
+        // 断开WiFi连接
+        if (taskManager->wifiManager.isConnected()) {
+          Log.notice("[task_manager] 断开WiFi连接...\n");
+          taskManager->wifiManager.disconnect();
+        }
+        
         taskManager->setConfigMode(true);
         taskManager->setWiFiConnected(false);
         // 播放手动进入配网模式语音
         taskManager->uartManager.playManualConfigMode();
+        vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
       }
       
       // 等待按键释放，避免重复触发
       while (digitalRead(BOOT_BUTTON_PIN) == LOW) {
         vTaskDelay(pdMS_TO_TICKS(50));
       }
+      
+      // 重置按键状态
+      buttonPressed = false;
     }
     
     // 只在状态发生变化时输出系统状态信息
@@ -387,6 +460,7 @@ void TaskManager::mainTask(void* pvParameters) {
             Log.notice("[task_manager] IP地址: %s\n", taskManager->wifiManager.getIPAddress().c_str());
             // 播放WiFi连接成功语音
             taskManager->uartManager.playWiFiConnected();
+            vTaskDelay(pdMS_TO_TICKS(3000)); // 等待语音播放完毕
             
             // WiFi连接成功，启动MQTT连接
             if (!taskManager->mqttConnected) {
@@ -415,19 +489,18 @@ void TaskManager::mainTask(void* pvParameters) {
         // 由wifiTask负责重连逻辑，这里仅显示状态
       }
       
-      
       // 更新状态记录
       lastWiFiConnected = currentWiFiConnected;
       lastConfigMode = currentConfigMode;
       lastSSID = currentSSID;
     }
-    // 处理MQTT消息和重连
-    if (taskManager->mqttManager) {
+    // 处理MQTT消息和重连（仅在非配网模式下）
+    if (taskManager->mqttManager && !currentConfigMode) {
       taskManager->mqttManager->loop();
     }
     
     // 任务延迟
-    vTaskDelay(pdMS_TO_TICKS(1000)); // 1秒检查一次状态变化
+    vTaskDelay(pdMS_TO_TICKS(10)); // 10ms检查一次，提高按键响应速度
   }
 }
 
@@ -441,6 +514,7 @@ void TaskManager::mqttConnectionCallback(bool connected, const char* reason) {
     if (connected) {
       // 播放服务器连接成功语音
       globalTaskManager->uartManager.playServerConnected();
+      vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
     } else {
       // 播放服务器断开连接语音
       globalTaskManager->uartManager.playServerDisconnected();

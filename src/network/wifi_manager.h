@@ -21,6 +21,9 @@ public:
   // 连接到指定的WiFi网络
   bool connectToWiFi(const char* ssid, const char* password);
   
+  // 连接到指定的WiFi网络（带重试和超时参数）
+  bool connectToWiFi(const char* ssid, const char* password, int maxRetries, unsigned long timeoutMs);
+  
   // 检查WiFi连接状态
   bool isConnected();
   
