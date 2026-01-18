@@ -2,11 +2,17 @@
 #include <ArduinoLog.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include "hardware/uart_manager.h"
 
-GPIOManager::GPIOManager() {
+GPIOManager::GPIOManager() : uartManager(NULL) {
 }
 
 GPIOManager::~GPIOManager() {
+}
+
+void GPIOManager::setUARTManager(UARTManager* uartManager) {
+  this->uartManager = uartManager;
+  Log.notice("[gpio] UART管理器已设置\n");
 }
 
 void GPIOManager::initialize() {

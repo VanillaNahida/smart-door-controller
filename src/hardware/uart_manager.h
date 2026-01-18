@@ -65,7 +65,19 @@ public:
 
   // 发送无法连接到服务器提示语音
   void playConnectingNetworkFailedPrompt();
-  
+
+  // 发送已发送开门指令语音
+  void playDoorOpenCommandSent();
+
+  // 发送已发送关门指令语音
+  void playDoorCloseCommandSent();
+
+  // 发送已发送停止指令语音
+  void playDoorStopCommandSent();
+
+  // 发送已发送锁门指令语音
+  void playDoorLockCommandSent();
+
 private:
   // UART串口对象
   HardwareSerial serialPort;

@@ -36,5 +36,13 @@ extern uint8_t connected_device_restarting[];
 extern uint8_t manual_config_mode[];
 // 退出配网模式
 extern uint8_t exit_config_mode[];
+// 已发送开门指令
+extern uint8_t door_open_command_sent[];
+// 已发送关门指令
+extern uint8_t door_close_command_sent[];
+// 已发送停止指令
+extern uint8_t door_stop_command_sent[];
+// 已发送锁门指令
+extern uint8_t door_lock_command_sent[];
 
 #endif // VOICE_COMMANDS_H

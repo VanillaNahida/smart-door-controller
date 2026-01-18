@@ -2,6 +2,7 @@
 #define GPIO_H
 
 #include <Arduino.h>
+#include "uart_manager.h"
 
 // GPIO引脚定义
 #define GPIO_ACTION_ON_PIN    13
@@ -20,6 +21,9 @@ public:
   // 初始化GPIO
   void initialize();
   
+  // 设置UART管理器
+  void setUARTManager(UARTManager* uartManager);
+  
   // 执行动作控制
   void executeAction(const char* action);
   
@@ -27,6 +31,8 @@ public:
   void controlPin(uint8_t pin, bool state, unsigned long duration);
   
 private:
+  UARTManager* uartManager; // UART管理器指针
+  
   // 内部方法
   void setupPin(uint8_t pin);
 };

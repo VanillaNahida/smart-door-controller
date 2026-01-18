@@ -25,6 +25,7 @@ TaskManager::TaskManager(WiFiManager& wifiManager, WebConfig& webConfig, UARTMan
   
   // 初始化GPIO管理器
   gpioManager = new GPIOManager();
+  gpioManager->setUARTManager(&uartManager);
   gpioManager->initialize();
   
   // 初始化MQTT管理器
@@ -387,9 +388,9 @@ void TaskManager::mainTask(void* pvParameters) {
     }
     
     if (buttonPressed && (millis() - buttonPressTime > DEBOUNCE_TIME)) {
-      // 立即停止MQTT服务，防止在状态切换过程中触发重连
+      // 停止MQTT服务，防止在状态切换过程中触发重连
       if (taskManager->mqttManager) {
-        Log.notice("[task_manager] 立即停止MQTT服务...\n");
+        Log.notice("[task_manager] 停止MQTT服务...\n");
         taskManager->mqttManager->stopConnection();
         // 添加短暂延迟，确保MQTT断开操作完成
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -407,10 +408,11 @@ void TaskManager::mainTask(void* pvParameters) {
         
         taskManager->setConfigMode(false);
         taskManager->setWiFiConnected(false);
+
         // 播放退出配网模式语音
+        Log.notice("[task_manager] 已退出配网模式，系统将重新连接已保存的WiFi\n");
         taskManager->uartManager.playExitConfigMode();
-        Log.notice("[task_manager] 已退出配网模式，系统将重新尝试连接WiFi\n");
-        vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
+        vTaskDelay(pdMS_TO_TICKS(3000)); // 等待语音播放完毕
         
         // 重新启动MQTT连接
         if (taskManager->mqttManager) {
@@ -469,18 +471,41 @@ void TaskManager::mainTask(void* pvParameters) {
               taskManager->mqttManager->connect("mqtt.example.com", 1883, "smart-door-controller", "username", "password");
             }
           } else {
-            Log.notice("[task_manager] WiFi状态: 连接状态异常\n");
-          }
+        Log.notice("[task_manager] WiFi状态: 连接状态异常，检查WiFi实际连接状态...\n");
+        
+        // 检查WiFi实际连接状态
+        if (!taskManager->wifiManager.isConnected()) {
+          Log.notice("[task_manager] WiFi实际未连接，尝试重连...\n");
+          taskManager->setWiFiConnected(false);
+          // 播放网络连接失败语音
+          taskManager->uartManager.playConnectingNetworkFailed();
+          vTaskDelay(pdMS_TO_TICKS(3000)); // 等待语音播放完毕
+          // 尝试重新连接WiFi
+          taskManager->connectToSavedWiFi();
         } else {
-        // 如果isWiFiConnected为true但实际未连接，更新状态并播放错误语音
-        Log.notice("[task_manager] WiFi状态: 连接状态异常，正在更新并尝试重连...\n");
-        taskManager->setWiFiConnected(false);
-        // 播放网络连接失败语音
-        taskManager->uartManager.playConnectingNetworkFailed();
-        vTaskDelay(pdMS_TO_TICKS(3000)); // 等待语音播放完毕
-        // 尝试重新连接WiFi
-        taskManager->connectToSavedWiFi();
+          // SSID为空说明WiFi连接存在问题，应该重新连接
+          Log.notice("[task_manager] WiFi实际已连接，但SSID为空，重新连接WiFi...\n");
+          taskManager->setWiFiConnected(false);
+          // 播放网络连接失败语音
+          taskManager->uartManager.playConnectingNetworkFailed();
+          vTaskDelay(pdMS_TO_TICKS(3000)); // 等待语音播放完毕
+          // 断开当前WiFi连接并重新连接
+          taskManager->wifiManager.disconnect();
+          vTaskDelay(pdMS_TO_TICKS(1000)); // 等待断开完成
+          // 尝试重新连接WiFi
+          taskManager->connectToSavedWiFi();
+        }
       }
+        } else {
+          // 如果isWiFiConnected为true但实际未连接，更新状态并播放错误语音
+          Log.notice("[task_manager] WiFi状态: 连接状态异常，正在更新并尝试重连...\n");
+          taskManager->setWiFiConnected(false);
+          // 播放网络连接失败语音
+          taskManager->uartManager.playConnectingNetworkFailed();
+          vTaskDelay(pdMS_TO_TICKS(3000)); // 等待语音播放完毕
+          // 尝试重新连接WiFi
+          taskManager->connectToSavedWiFi();
+        }
       } else if (currentConfigMode) {
         Log.notice("[task_manager] WiFi状态: 配网模式\n");
         Log.notice("[task_manager] 配网门户IP地址: %s\n", taskManager->webConfig.getPortalIP().toString().c_str());
@@ -514,10 +539,11 @@ void TaskManager::mqttConnectionCallback(bool connected, const char* reason) {
     if (connected) {
       // 播放服务器连接成功语音
       globalTaskManager->uartManager.playServerConnected();
-      vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
+      vTaskDelay(pdMS_TO_TICKS(4000)); // 等待语音播放完毕
     } else {
       // 播放服务器断开连接语音
       globalTaskManager->uartManager.playServerDisconnected();
+      vTaskDelay(pdMS_TO_TICKS(4000)); // 等待语音播放完毕
     }
   }
 }
@@ -566,10 +592,26 @@ void TaskManager::mqttMessageCallback(const char* topic, const byte* payload, un
             strcmp(action, "stop") == 0 || strcmp(action, "lock") == 0) {
           Log.notice("[task_manager] 解析到有效的action: %s\n", action);
           
-          // 4. 执行有效的GPIO动作
+          // 执行有效的GPIO动作
           if (globalTaskManager->gpioManager) {
             globalTaskManager->gpioManager->executeAction(action);
           }
+          
+          // 播放相应的语音提示
+          if (strcmp(action, "on") == 0) {
+            globalTaskManager->uartManager.playDoorOpenCommandSent();
+            Log.notice("[task_manager] 播放开门指令语音\n");
+          } else if (strcmp(action, "off") == 0) {
+            globalTaskManager->uartManager.playDoorCloseCommandSent();
+            Log.notice("[task_manager] 播放关门指令语音\n");
+          } else if (strcmp(action, "stop") == 0) {
+            globalTaskManager->uartManager.playDoorStopCommandSent();
+            Log.notice("[task_manager] 播放停止指令语音\n");
+          } else if (strcmp(action, "lock") == 0) {
+            globalTaskManager->uartManager.playDoorLockCommandSent();
+            Log.notice("[task_manager] 播放锁门指令语音\n");
+          }
+
         } else {
           Log.error("[task_manager] 无效的action值: %s\n", action);
           Log.notice("[task_manager] 有效的action值为: on, off, stop, lock\n");

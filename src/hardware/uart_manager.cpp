@@ -49,7 +49,7 @@ void UARTManager::playConnectingWiFi2() {
 
 // 发送WiFi连接失败语音
 void UARTManager::playWiFiConnectFailed() {
-  sendVoiceCommand(connecting_network_failed, 18);
+  sendVoiceCommand(connecting_network_failed, 19);
 }
 
 // 发送配网成功语音
@@ -104,5 +104,25 @@ void UARTManager::playConnectingNetworkFailed() {
 
 // 发送无法连接到服务器提示语音
 void UARTManager::playConnectingNetworkFailedPrompt() {
-  sendVoiceCommand(connecting_network_failed_prompt, 18);
+  sendVoiceCommand(connecting_network_failed_prompt, 19);
+}
+
+// 发送已发送开门指令语音
+void UARTManager::playDoorOpenCommandSent() {
+  sendVoiceCommand(door_open_command_sent, 19);
+}
+
+// 发送已发送关门指令语音
+void UARTManager::playDoorCloseCommandSent() {
+  sendVoiceCommand(door_close_command_sent, 19);
+}
+
+// 发送已发送停止指令语音
+void UARTManager::playDoorStopCommandSent() {
+  sendVoiceCommand(door_stop_command_sent, 19);
+}
+
+// 发送已发送锁门指令语音
+void UARTManager::playDoorLockCommandSent() {
+  sendVoiceCommand(door_lock_command_sent, 19);
 }
