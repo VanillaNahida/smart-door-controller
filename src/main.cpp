@@ -25,6 +25,7 @@ void setup() {
   
   Log.notice("[main] 智能门锁控制器启动中...\n");
   Log.notice("[main] Version: 1.0.1 Powered By FreeRTOS\n");
+  Log.notice("[main] 本项目由虚空终端 Akasha Terminal 强力驱动~\n");
   
   // 播放欢迎语音
   uartManager.playWelcome();

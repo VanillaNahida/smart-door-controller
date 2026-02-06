@@ -592,24 +592,9 @@ void TaskManager::mqttMessageCallback(const char* topic, const byte* payload, un
             strcmp(action, "stop") == 0 || strcmp(action, "lock") == 0) {
           Log.notice("[task_manager] 解析到有效的action: %s\n", action);
           
-          // 执行有效的GPIO动作
+          // 执行GPIO动作
           if (globalTaskManager->gpioManager) {
             globalTaskManager->gpioManager->executeAction(action);
-          }
-          
-          // 播放相应的语音提示
-          if (strcmp(action, "on") == 0) {
-            globalTaskManager->uartManager.playDoorOpenCommandSent();
-            Log.notice("[task_manager] 播放开门指令语音\n");
-          } else if (strcmp(action, "off") == 0) {
-            globalTaskManager->uartManager.playDoorCloseCommandSent();
-            Log.notice("[task_manager] 播放关门指令语音\n");
-          } else if (strcmp(action, "stop") == 0) {
-            globalTaskManager->uartManager.playDoorStopCommandSent();
-            Log.notice("[task_manager] 播放停止指令语音\n");
-          } else if (strcmp(action, "lock") == 0) {
-            globalTaskManager->uartManager.playDoorLockCommandSent();
-            Log.notice("[task_manager] 播放锁门指令语音\n");
           }
 
         } else {

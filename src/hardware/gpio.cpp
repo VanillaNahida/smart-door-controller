@@ -35,14 +35,34 @@ void GPIOManager::setupPin(uint8_t pin) {
 void GPIOManager::executeAction(const char* action) {
   Log.notice("[gpio] 执行动作: %s\n", action);
   
-  // 根据动作类型控制相应的GPIO引脚
+  // 根据动作类型播放语音并控制相应的GPIO引脚
   if (strcmp(action, "on") == 0) {
+    // 播放已发送开门指令语音
+    if (uartManager) {
+      uartManager->playDoorOpenCommandSent();
+      Log.notice("[gpio] 播放开门指令语音\n");
+    }
     controlPin(GPIO_ACTION_ON_PIN, HIGH, GPIO_ACTION_DURATION);
   } else if (strcmp(action, "off") == 0) {
+    // 播放已发送关门指令语音
+    if (uartManager) {
+      uartManager->playDoorCloseCommandSent();
+      Log.notice("[gpio] 播放关门指令语音\n");
+    }
     controlPin(GPIO_ACTION_OFF_PIN, HIGH, GPIO_ACTION_DURATION);
   } else if (strcmp(action, "stop") == 0) {
+    // 播放已发送停止指令语音
+    if (uartManager) {
+      uartManager->playDoorStopCommandSent();
+      Log.notice("[gpio] 播放停止指令语音\n");
+    }
     controlPin(GPIO_ACTION_STOP_PIN, HIGH, GPIO_ACTION_DURATION);
   } else if (strcmp(action, "lock") == 0) {
+    // 播放已发送锁门指令语音
+    if (uartManager) {
+      uartManager->playDoorLockCommandSent();
+      Log.notice("[gpio] 播放锁门指令语音\n");
+    }
     controlPin(GPIO_ACTION_LOCK_PIN, HIGH, GPIO_ACTION_DURATION);
   } else {
     Log.error("[gpio] 未知动作: %s\n", action);
