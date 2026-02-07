@@ -3,15 +3,7 @@
 
 #include <Arduino.h>
 #include "uart_manager.h"
-
-// GPIO引脚定义
-#define GPIO_ACTION_ON_PIN    13
-#define GPIO_ACTION_OFF_PIN   12
-#define GPIO_ACTION_STOP_PIN  14
-#define GPIO_ACTION_LOCK_PIN  27
-
-// 操作持续时间（毫秒）
-#define GPIO_ACTION_DURATION  600
+#include "config/config.h"
 
 class GPIOManager {
 public:

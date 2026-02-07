@@ -1,13 +1,7 @@
 #include "task_manager.h"
 #include "hardware/gpio.h"
+#include "config/config.h"
 #include <ArduinoLog.h>
-
-// 任务优先级定义
-const UBaseType_t WIFI_TASK_PRIORITY = 2;
-const UBaseType_t WEB_SERVER_TASK_PRIORITY = 1;
-const UBaseType_t MAIN_TASK_PRIORITY = 3;
-
-const UBaseType_t TASK_STACK_SIZE = 4096;
 
 // 任务句柄
 TaskHandle_t wifiTaskHandle = NULL;
@@ -39,8 +33,8 @@ TaskManager::TaskManager(WiFiManager& wifiManager, WebConfig& webConfig, UARTMan
   mqttManager->setMessageCallback(&TaskManager::mqttMessageCallback);
   
   // 添加订阅主题
-  mqttManager->addSubscriptionTopic("smart-door/command", 1);
-  mqttManager->addSubscriptionTopic("smart-door/status", 0);
+  mqttManager->addSubscriptionTopic(MQTT_TOPIC_COMMAND, 1);
+  mqttManager->addSubscriptionTopic(MQTT_TOPIC_STATUS, 0);
   
   Log.notice("[task_manager] MQTT管理器初始化完成\n");
 }
@@ -130,7 +124,7 @@ void TaskManager::initializeTasks() {
   xTaskCreate(
     wifiTask,
     "WiFi Task",
-    TASK_STACK_SIZE,
+    WIFI_TASK_STACK_SIZE,
     this,
     WIFI_TASK_PRIORITY,
     &wifiTaskHandle
@@ -139,7 +133,7 @@ void TaskManager::initializeTasks() {
   xTaskCreate(
     webServerTask,
     "Web Server Task",
-    TASK_STACK_SIZE,
+    WEB_SERVER_TASK_STACK_SIZE,
     this,
     WEB_SERVER_TASK_PRIORITY,
     &webServerTaskHandle
@@ -148,7 +142,7 @@ void TaskManager::initializeTasks() {
   xTaskCreate(
     mainTask,
     "Main Task",
-    TASK_STACK_SIZE,
+    MAIN_TASK_STACK_SIZE,
     this,
     MAIN_TASK_PRIORITY,
     &mainTaskHandle
@@ -214,8 +208,8 @@ bool TaskManager::connectToSavedWiFi() {
     uartManager.playConnectingWiFi1();
     vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
     
-    // 连接WiFi，使用自定义参数：3次重试，25秒超时
-    if (wifiManager.connectToWiFi(ssid.c_str(), password.c_str(), 3, 25000)) {
+    // 连接WiFi，使用配置参数
+    if (wifiManager.connectToWiFi(ssid.c_str(), password.c_str(), WIFI_MAX_RETRIES, WIFI_CONNECT_TIMEOUT)) {
       setWiFiConnected(true);
       Log.notice("[task_manager] WiFi连接成功！\n");
       // 播放网络连接成功语音
@@ -365,14 +359,12 @@ void TaskManager::mainTask(void* pvParameters) {
   bool lastConfigMode = taskManager->isConfigMode();
   String lastSSID = "";
   
-  // 初始化boot按键引脚（ESP32的boot按键通常连接到GPIO0）
-  const int BOOT_BUTTON_PIN = 0;
+  // 初始化boot按键引脚
   pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
   
   // 按键状态变量
   bool buttonPressed = false;
   unsigned long buttonPressTime = 0;
-  const unsigned long DEBOUNCE_TIME = 50; // 按键去抖时间
   
   while (true) {
     bool currentWiFiConnected = taskManager->isWiFiConnected();
@@ -387,7 +379,7 @@ void TaskManager::mainTask(void* pvParameters) {
       buttonPressed = reading;
     }
     
-    if (buttonPressed && (millis() - buttonPressTime > DEBOUNCE_TIME)) {
+    if (buttonPressed && (millis() - buttonPressTime > BUTTON_DEBOUNCE_TIME)) {
       // 停止MQTT服务，防止在状态切换过程中触发重连
       if (taskManager->mqttManager) {
         Log.notice("[task_manager] 停止MQTT服务...\n");
@@ -467,8 +459,8 @@ void TaskManager::mainTask(void* pvParameters) {
             // WiFi连接成功，启动MQTT连接
             if (!taskManager->mqttConnected) {
               Log.notice("[task_manager] WiFi连接成功，开始连接MQTT服务器...\n");
-              // 使用默认的MQTT服务器参数
-              taskManager->mqttManager->connect("mqtt.example.com", 1883, "smart-door-controller", "username", "password");
+              // 使用配置的MQTT服务器参数
+              taskManager->mqttManager->connect(MQTT_SERVER_HOST, MQTT_SERVER_PORT, MQTT_CLIENT_ID, MQTT_USERNAME, MQTT_PASSWORD);
             }
           } else {
         Log.notice("[task_manager] WiFi状态: 连接状态异常，检查WiFi实际连接状态...\n");

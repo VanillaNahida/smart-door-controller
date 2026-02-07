@@ -8,13 +8,7 @@
 #include "network/mqtt.h"
 #include "hardware/uart_manager.h"
 #include "hardware/gpio.h"
-
-// 任务优先级定义
-extern const UBaseType_t WIFI_TASK_PRIORITY;
-extern const UBaseType_t WEB_SERVER_TASK_PRIORITY;
-extern const UBaseType_t MAIN_TASK_PRIORITY;
-
-extern const UBaseType_t TASK_STACK_SIZE;
+#include "config/config.h"
 
 // 任务句柄
 extern TaskHandle_t wifiTaskHandle;

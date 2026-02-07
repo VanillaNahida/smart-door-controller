@@ -5,6 +5,7 @@
 #include "network/web_config.h"
 #include "core/task_manager.h"
 #include "hardware/uart_manager.h"
+#include "config/config.h"
 
 // 创建全局对象
 WiFiManager wifiManager;
@@ -24,7 +25,7 @@ void setup() {
   uartManager.initialize();
   
   Log.notice("[main] 智能门锁控制器启动中...\n");
-  Log.notice("[main] Version: 1.0.1 Powered By FreeRTOS\n");
+  Log.notice("[main] Firmware Version: %s Powered By FreeRTOS\n", FIRMWARE_VERSION);
   Log.notice("[main] 本项目由虚空终端 Akasha Terminal 强力驱动~\n");
   
   // 播放欢迎语音
