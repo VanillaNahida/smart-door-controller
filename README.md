@@ -19,6 +19,7 @@
 - [ ] 支持Web配置MQTT连接信息
 - [ ] 支持多个WiFi自动切换
 - [ ] 实现网络状态和门锁状态上报
+- [ ] 支持在 `smart-door/status` 主题发布状态信息
 
 # 功能特性
 
@@ -102,7 +103,6 @@ pio device monitor
 ```json
 {
   "action": "on",
-  "timestamp": 1640995200
 }
 ```
 
@@ -123,7 +123,6 @@ pio device monitor
 {
   "status": "success",
   "action": "on",
-  "timestamp": 1640995200
 }
 ```
 
@@ -139,6 +138,9 @@ pio device monitor
 
 ```
 src/
+├── audio/
+│   ├── voice_commands.h   # 语音命令
+│   └── voice_commands.cpp
 ├── config/
 │   └── config.h          # 配置文件
 ├── core/
@@ -167,13 +169,6 @@ src/
 - **主任务**：优先级3，处理系统状态和按键检测
 - **WiFi任务**：优先级2，管理网络连接
 - **Web服务器任务**：优先级1，处理配网界面
-
-## 扩展功能
-
-如需添加新功能，可参考现有模块结构：
-1. 在 `config.h` 中添加配置项
-2. 创建相应的硬件/网络模块
-3. 在 `task_manager` 中集成新功能
 
 # 故障排除
 
@@ -206,7 +201,5 @@ src/
 
 欢迎提交Issue和Pull Request来改进项目！
 
-# 联系方式
-
-- GitHub: [https://github.com/VanillaNahida/smart-door-controller](https://github.com/VanillaNahida/smart-door-controller)
-- 问题反馈: [Issues](https://github.com/VanillaNahida/smart-door-controller/issues)
+# Bug反馈
+- [Issues](https://github.com/VanillaNahida/smart-door-controller/issues)
