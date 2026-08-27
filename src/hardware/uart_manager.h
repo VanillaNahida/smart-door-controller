@@ -17,6 +17,15 @@ public:
   
   // 发送语音命令
   void sendVoiceCommand(uint8_t* command, size_t length);
+
+  // 当前是否处于夜间静音时间段（此时语音模块不发声）
+  bool isNightMute();
+
+  // 当前是否处于"启动时静音"状态（启用了启动静音且尚未联网）
+  bool isStartupMute();
+
+  // 设置联网就绪状态：联网成功后调用，一次性解除"启动时静音"
+  void setNetworkReady(bool ready);
   
   // 发送欢迎语
   void playWelcome();
@@ -81,6 +90,9 @@ public:
 private:
   // UART串口对象
   HardwareSerial serialPort;
+  unsigned long lastMuteCheck;  // 上次夜间静音判断时间戳
+  bool mutedCache;              // 夜间静音结果的缓存
+  bool networkReady;    // 是否已联网（解除启动时静音）
 };
 
 #endif // UART_MANAGER_H

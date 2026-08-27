@@ -44,8 +44,17 @@ public:
   // 从Preferences加载WiFi信息
   bool loadWiFiCredentials(String& ssid, String& password);
   
+  // 检查是否有配网模式请求（用于中止阻塞的WiFi连接循环）
+  static bool isConfigModeRequested();
+  
+  // 设置配网模式请求标志（进入配网模式时由调用方置位）
+  static void setConfigModeRequested(bool requested);
+  
 private:
   Preferences preferences;
+  
+  // 配网模式请求标志：进入配网模式时置位，用于让阻塞的WiFi连接循环尽快退出
+  static volatile bool configModeRequested;
 };
 
 #endif // WIFI_MANAGER_H

@@ -2,6 +2,7 @@
 #include "hardware/gpio.h"
 #include "display/oled.h"
 #include "config/config.h"
+#include "config/settings.h"
 #include <ArduinoLog.h>
 
 // 任务句柄
@@ -227,6 +228,8 @@ bool TaskManager::connectToSavedWiFi() {
     // 连接WiFi，使用配置参数
     if (wifiManager.connectToWiFi(ssid.c_str(), password.c_str(), WIFI_MAX_RETRIES, WIFI_CONNECT_TIMEOUT)) {
       setWiFiConnected(true);
+      // 注意：此处不解除"启动时静音"，需等服务器(MQTT)连接成功后再解除，
+      // 否则"WiFi连接成功"和"服务器连接成功"语音会在启动静音下误播放
       Log.notice("[task_manager] WiFi连接成功！\n");
       // WiFi已就绪，此时同步NTP时间（需在联网后调用configTime才能真正同步）
       initializeHeartbeat();
@@ -282,6 +285,8 @@ void TaskManager::wifiTask(void* pvParameters) {
     vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
     taskManager->setConfigMode(true);
     taskManager->setWiFiConnected(false);
+    // 设置配网模式请求标志
+    WiFiManager::setConfigModeRequested(true);
   }
   
   // 重连计数器，避免频繁进入配网模式
@@ -314,6 +319,8 @@ void TaskManager::wifiTask(void* pvParameters) {
               taskManager->uartManager.playEnteringConfigMode();
               vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
               taskManager->setConfigMode(true);
+              // 设置配网模式请求标志
+              WiFiManager::setConfigModeRequested(true);
             }
             // 重置重连计数器
             reconnectionAttempts = 0;
@@ -342,6 +349,8 @@ void TaskManager::wifiTask(void* pvParameters) {
           taskManager->uartManager.playEnteringConfigMode();
           vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
           taskManager->setConfigMode(true);
+          // 设置配网模式请求标志
+          WiFiManager::setConfigModeRequested(true);
           // 重置重连计数器
           reconnectionAttempts = 0;
         }
@@ -403,6 +412,8 @@ void TaskManager::mainTask(void* pvParameters) {
               taskManager->wifiManager.getRSSI(),
               (currentWiFiConnected ? currentSSID.c_str() : ""),
               (currentWiFiConnected ? taskManager->wifiManager.getIPAddress().c_str() : ""));
+    // 夜间静音状态传递给OLED用于显示静音图标
+    oled.setMute(taskManager->uartManager.isNightMute());
     oled.update();
     
     // 检测boot按键是否被按下（带去抖）
@@ -434,6 +445,8 @@ void TaskManager::mainTask(void* pvParameters) {
         
         taskManager->setConfigMode(false);
         taskManager->setWiFiConnected(false);
+        // 清除配网模式请求标志，恢复正常的WiFi连接流程
+        WiFiManager::setConfigModeRequested(false);
 
         // OLED显示"已退出配网模式"
         OLEDManager::getInstance().notifyExitedConfig();
@@ -461,6 +474,8 @@ void TaskManager::mainTask(void* pvParameters) {
         
         taskManager->setConfigMode(true);
         taskManager->setWiFiConnected(false);
+        // 设置配网模式请求标志，让阻塞的WiFi连接循环尽快退出
+        WiFiManager::setConfigModeRequested(true);
         // OLED显示"正在进入配网模式"
         OLEDManager::getInstance().notifyEnteringConfig();
         // 播放手动进入配网模式语音
@@ -583,7 +598,12 @@ void TaskManager::mqttConnectionCallback(bool connected, const char* reason) {
       OLEDManager::getInstance().notifyServerConnected();
       // 播放服务器连接成功语音（异步发送，不阻塞主任务，保证OLED同步刷新）
       globalTaskManager->uartManager.playServerConnected();
+      // 服务器已连接，解除"启动时静音"，语音模块恢复发声
+      // （放在语音播报之后，确保启动阶段的连接成功播报在静音下不播放）
+      globalTaskManager->uartManager.setNetworkReady(true);
     } else {
+      // OLED与语音提示"连接已断开"
+      OLEDManager::getInstance().notifyServerDisconnected();
       // 播放服务器断开连接语音
       globalTaskManager->uartManager.playServerDisconnected();
       vTaskDelay(pdMS_TO_TICKS(4000)); // 等待语音播放完毕

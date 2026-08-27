@@ -1,6 +1,7 @@
 #include "oled.h"
 #include "network/wifi_manager.h"
 #include "display/wifi_icons.h"
+#include "display/mute_icon.h"
 #include <ArduinoLog.h>
 #include <time.h>
 
@@ -13,6 +14,7 @@ static const uint8_t* CHINESE_FONT = u8g2_font_wqy12_t_gb2312;
 // 显示时序参数
 #define OLED_INIT_MS           3000  // "正在初始化"提示持续时长(毫秒)
 #define OLED_CONN_EVENT_MS     3000  // "WiFi/服务器连接成功"提示持续时长(毫秒)
+#define OLED_CONN_DISCONNECT_PERSIST_MS 0x7FFFFFFF // "连接已断开"显示时长(近似永久，直到重连被覆盖)
 #define OLED_EVENT_SCREEN_MS   4000  // 进入/退出配网模式提示持续时长(毫秒)
 
 // 滚动动画参数
@@ -21,15 +23,17 @@ static const uint8_t* CHINESE_FONT = u8g2_font_wqy12_t_gb2312;
 #define OLED_CONNECT_FAIL_MS   4000 // 连接失败提示持续时长(毫秒)
 #define OLED_PROVISION_SUCCESS_MS 3000 // 配网成功提示持续时长(毫秒)
 #define OLED_RENDER_INTERVAL_MS 25  // 渲染帧间隔(毫秒)
+#define RSSI_ICON_REFRESH_MS   1000 // 网络信号图标刷新间隔(毫秒)
 
 OLEDManager::OLEDManager()
   : u8g2(U8G2_R0, U8X8_PIN_NONE),
     wifiConnected(false), configMode(false), mqttConnected(false),
-    rssi(0), versionEndTime(0), initEndTime(0),
+    muteActive(false), rssi(0), versionEndTime(0), initEndTime(0),
     connectFailEndTime(0), provisionSuccessEndTime(0),
     commandStatusEndTime(0), connectionStatusEndTime(0),
     eventScreen(SCREEN_STARTUP), eventScreenEndTime(0),
-    scrollPos(0), lastScrollTime(0) {
+    scrollPos(0), lastScrollTime(0),
+    lastRssiIconUpdate(0), cachedWifiBits(wifi_0_bars_bits) {
   commandStatus[0] = '\0';
   connectionStatus[0] = '\0';
 }
@@ -86,7 +90,7 @@ void OLEDManager::drawScrolling(const char* text, int y) {
   int fullWidth = u8g2.getDisplayWidth();
   int textWidth = u8g2.getUTF8Width(text);
 
-  // 文本不超宽，直接显示，无需滚动
+  // 文本未超宽（字符数未达到需滚动程度）时左对齐静止显示，无需滚动
   if (textWidth <= fullWidth) {
     u8g2.drawUTF8(0, y, text);
     return;
@@ -103,7 +107,7 @@ void OLEDManager::drawScrolling(const char* text, int y) {
   unsigned long now = millis();
   if (now - lastScrollTime >= OLED_SCROLL_STEP_MS) {
     lastScrollTime = now;
-    scrollPos++;
+    scrollPos += 2;   // 每步2像素，加快滚动速度
     int maxScroll = textWidth + OLED_SCROLL_GAP;
     if (scrollPos > maxScroll) {
       scrollPos = 0;
@@ -133,11 +137,29 @@ void OLEDManager::genericCenter(const char* line1, const char* line2) {
   } while (u8g2.nextPage());
 }
 
-// 启动界面：标题 + 版本号（在欢迎语音期间显示）
+// 启动界面：标题 + 第二行（在欢迎语音期间显示）
+// 启动时长拆成两半：先显示"作者：VanillaNahida 香草味的纳西妲喵"，后一半显示"版本号：xxx"
+// 第二行文本过宽时自动滚动，否则居中显示
 void OLEDManager::renderStartup() {
-  char version[32];
-  snprintf(version, sizeof(version), "版本号：%s", FIRMWARE_VERSION);
-  genericCenter("智能门锁控制器", version);
+  char line2[80];
+  unsigned long startTime = versionEndTime - OLED_STARTUP_DURATION;
+  bool firstHalf = (millis() - startTime) < (OLED_STARTUP_DURATION / 2);
+  if (firstHalf) {
+    snprintf(line2, sizeof(line2), "%s", "作者:香草味的纳西妲喵");
+  } else {
+    snprintf(line2, sizeof(line2), "版本号：%s", FIRMWARE_VERSION);
+  }
+
+  u8g2.firstPage();
+  do {
+    drawCentered("智能门锁控制器", rowY(0));
+    // 第二行：过宽时滚动，否则居中
+    if (u8g2.getUTF8Width(line2) > u8g2.getDisplayWidth()) {
+      drawScrolling(line2, rowY(1));
+    } else {
+      drawCentered(line2, rowY(1));
+    }
+  } while (u8g2.nextPage());
 }
 
 // 正在初始化
@@ -203,14 +225,20 @@ void OLEDManager::renderMain() {
     strftime(timeStr, sizeof(timeStr), "%H:%M:%S", &timeinfo);
   }
 
-  // RSSI：根据信号强度选择 WiFi 信号格图标（0格=未连接/无信号，1~4格逐级增强）
-  const unsigned char* wifiBits = wifi_icon_bits_for(rssi, wifiConnected);
+  // RSSI：根据信号强度选择 WiFi 信号格图标，每1000ms刷新一次（避免频繁变化）
+  unsigned long now = millis();
+  if (now - lastRssiIconUpdate >= RSSI_ICON_REFRESH_MS) {
+    lastRssiIconUpdate = now;
+    cachedWifiBits = wifi_icon_bits_for(rssi, wifiConnected);
+  }
+  const unsigned char* wifiBits = cachedWifiBits;
   const int wifiIconX = u8g2.getDisplayWidth() - wifi_0_bars_width;
   const int wifiIconY = rowY(0);
+  // 静音图标显示在 WiFi 信号图标的左侧
+  const int muteIconX = wifiIconX - mute_icon_width;
 
   // 状态文本优先级：指令执行 > 连接事件 > 待命/网络已连接/连接失败
   char status[32];
-  unsigned long now = millis();
   if (commandStatus[0] != '\0' && now < commandStatusEndTime) {
     strncpy(status, commandStatus, sizeof(status) - 1);
   } else if (connectionStatus[0] != '\0' && now < connectionStatusEndTime) {
@@ -226,8 +254,12 @@ void OLEDManager::renderMain() {
 
   u8g2.firstPage();
   do {
-    // 第一行：左时间、右 WiFi 信号图标
+    // 第一行：左时间、右 WiFi 信号图标（夜间静音时在信号图标左侧再画静音图标）
     u8g2.drawUTF8(0, rowY(0), timeStr);
+    if (muteActive) {
+      // 使用图标2：静音图标在 WiFi 信号标的左侧
+      u8g2.drawXBMP(muteIconX, rowY(0), mute_icon_alt_width, mute_icon_alt_height, mute_icon_alt_bits);
+    }
     u8g2.drawXBMP(wifiIconX, wifiIconY, wifi_0_bars_width, wifi_0_bars_height, wifiBits);
 
     // 第二行：当前状态（过长则滚动）
@@ -270,6 +302,10 @@ void OLEDManager::feed(bool wifiConnected, bool configMode, bool mqttConnected,
   this->ip = ip;
 }
 
+void OLEDManager::setMute(bool active) {
+  this->muteActive = active;
+}
+
 void OLEDManager::notifyConnectFailed() {
   connectFailEndTime = millis() + OLED_CONNECT_FAIL_MS;
 }
@@ -298,6 +334,13 @@ void OLEDManager::notifyServerConnected() {
   strncpy(connectionStatus, "服务器连接成功", sizeof(connectionStatus) - 1);
   connectionStatus[sizeof(connectionStatus) - 1] = '\0';
   connectionStatusEndTime = millis() + OLED_CONN_EVENT_MS;
+}
+
+void OLEDManager::notifyServerDisconnected() {
+  strncpy(connectionStatus, "连接已断开", sizeof(connectionStatus) - 1);
+  connectionStatus[sizeof(connectionStatus) - 1] = '\0';
+  // 使用较长的持续时长，连接意外断开时持续显示，直到重连成功被覆盖
+  connectionStatusEndTime = millis() + OLED_CONN_DISCONNECT_PERSIST_MS;
 }
 
 void OLEDManager::notifyCommandExecuting(const char* action) {

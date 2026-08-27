@@ -4,6 +4,19 @@
 // 定义全局常量
 const char* AP_SSID = "智能门控制器";
 
+// 配网模式请求标志（静态成员定义）
+volatile bool WiFiManager::configModeRequested = false;
+
+// 检查是否有配网模式请求
+bool WiFiManager::isConfigModeRequested() {
+  return configModeRequested;
+}
+
+// 设置配网模式请求标志
+void WiFiManager::setConfigModeRequested(bool requested) {
+  configModeRequested = requested;
+}
+
 WiFiManager::WiFiManager() {
   // 构造函数，不需要特别初始化
 }
@@ -44,6 +57,12 @@ bool WiFiManager::connectToWiFi(const char* ssid, const char* password, int maxR
     
     // 等待连接成功或超时，不输出点号
     while (WiFi.status() != WL_CONNECTED && millis() - startTime < timeoutMs) {
+      // 若已进入配网模式，立即中止连接
+      if (WiFiManager::isConfigModeRequested()) {
+        Log.notice("[wifi_manager] 检测到配网模式请求，中止WiFi连接\n");
+        WiFi.disconnect(true);
+        return false;
+      }
       delay(500);
     }
     

@@ -2,6 +2,7 @@
 #include <WiFi.h>
 #include <ArduinoLog.h>
 #include "display/oled.h"
+#include "config/settings.h"
 
 WebConfig::WebConfig(WiFiManager& wifiManager, UARTManager& uartManager) 
   : wifiManager(wifiManager), uartManager(uartManager), server(80) {
@@ -18,8 +19,15 @@ void WebConfig::startConfigPortal() {
   WiFi.mode(WIFI_AP);
   WiFi.softAP(AP_SSID);
   
+  // 启动DNS服务器：把所有域名请求都解析到AP的IP，
+  // 这样手机连接热点后访问任意地址都会被引到配网页（强制门户）
+  dnsServer.start(53, "*", WiFi.softAPIP());
+  
   // 初始化路由
   initRoutes();
+
+  // 未匹配的任何路径都重定向到配网页
+  server.onNotFound([this]() { handleNotFound(); });
   
   // 开始Web服务器
   server.begin();
@@ -40,6 +48,8 @@ void WebConfig::startConfigPortal() {
 }
 
 void WebConfig::handleClient() {
+  // 处理DNS查询，将客户端的域名请求解析到配网门户
+  dnsServer.processNextRequest();
   server.handleClient();
 }
 
@@ -87,6 +97,9 @@ void WebConfig::initRoutes() {
   
   // 处理WiFi连接请求
   server.on("/connect", HTTP_POST, [this]() { handleConnect(); });
+  
+  // 处理保存设备配置请求（仅保存设置，不连接WiFi）
+  server.on("/save", HTTP_POST, [this]() { handleSaveConfig(); });
 }
 
 String WebConfig::getConfigPageHTML() {
@@ -131,6 +144,42 @@ String WebConfig::getConfigPageHTML() {
         button:hover {
             background-color: #45a049;
         }
+        .settings {
+            text-align: left;
+            margin-top: 15px;
+            border-top: 1px solid #eee;
+            padding-top: 15px;
+        }
+        .settings label {
+            display: inline-block;
+            margin: 6px 0;
+            vertical-align: middle;
+        }
+        .settings input[type="checkbox"] {
+            width: auto;
+            margin: 0 8px 0 0;
+            vertical-align: middle;
+        }
+        .time-group {
+            display: none;
+            margin: 10px 0 10px 10px;
+        }
+        .time-group.visible {
+            display: block;
+        }
+        .time-group label {
+            min-width: 90px;
+        }
+        .time-group input[type="time"] {
+            width: auto;
+            margin: 6px 8px 6px 0;
+            padding: 6px;
+        }
+        .hint {
+            font-size: 12px;
+            color: #999;
+            margin: 2px 0;
+        }
         .status {
             margin-top: 20px;
             padding: 10px;
@@ -158,9 +207,26 @@ String WebConfig::getConfigPageHTML() {
             <select id="ssid" name="ssid">{{WIFI_LIST}}</select>
             
             <label for="password">WiFi密码:</label>
-            <input type="password" id="password" name="password" placeholder="请输入WiFi密码" />
+            <input type="password" id="password" name="password" placeholder="请输入WiFi密码" value="" />
+            
+            <div class="settings">
+                <label><input type="checkbox" id="nightMute" onchange="toggleTimeInputs()" {{NIGHT_MUTE_CHECKED}} /> 启用夜间静音</label>
+                <div class="time-group{{TIME_GROUP_VISIBLE}}" id="timeGroup">
+                    <div>
+                        <label>开始时间:</label>
+                        <input type="time" id="nmStart" value="{{NIGHT_MUTE_START}}" />
+                    </div>
+                    <div>
+                        <label>结束时间:</label>
+                        <input type="time" id="nmEnd" value="{{NIGHT_MUTE_END}}" />
+                    </div>
+                    <div class="hint">此时间段内语音模块不发声，支持跨天（如22:00~次日07:00）</div>
+                </div>
+                <label><input type="checkbox" id="startupMute" {{STARTUP_MUTE_CHECKED}} /> 启动时静音（联网前禁止语音发声）</label>
+            </div>
             
             <button type="submit">连接</button>
+            <button type="button" onclick="saveConfig()">保存配置</button>
         </form>
         
         <div id="status" class="status"></div>
@@ -171,6 +237,16 @@ String WebConfig::getConfigPageHTML() {
     </div>
     
     <script>
+        function toggleTimeInputs() {
+            const show = document.getElementById('nightMute').checked;
+            const group = document.getElementById('timeGroup');
+            if (show) {
+                group.classList.add('visible');
+            } else {
+                group.classList.remove('visible');
+            }
+        }
+
         function submitForm() {
             const ssid = document.getElementById('ssid').value;
             const password = document.getElementById('password').value;
@@ -211,9 +287,54 @@ String WebConfig::getConfigPageHTML() {
                 statusDiv.className = 'status error';
                 statusDiv.textContent = '网络错误，请重试';
             };
-            xhr.send('ssid=' + encodeURIComponent(ssid) + '&password=' + encodeURIComponent(password));
+            
+            // 拼接语音配置参数
+            let body = 'ssid=' + encodeURIComponent(ssid) + '&password=' + encodeURIComponent(password);
+            body += '&nightMute=' + (document.getElementById('nightMute').checked ? '1' : '0');
+            body += '&startupMute=' + (document.getElementById('startupMute').checked ? '1' : '0');
+            body += '&nmStart=' + encodeURIComponent(document.getElementById('nmStart').value);
+            body += '&nmEnd=' + encodeURIComponent(document.getElementById('nmEnd').value);
+            xhr.send(body);
             
             return false;
+        }
+        
+        function saveConfig() {
+            const statusDiv = document.getElementById('status');
+            statusDiv.className = 'status';
+            statusDiv.textContent = '正在保存配置...';
+            statusDiv.style.display = 'block';
+            
+            // 提交设备配置保存请求（不连接WiFi）
+            const xhr = new XMLHttpRequest();
+            xhr.open('POST', '/save');
+            xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+            xhr.onload = function() {
+                if (xhr.status === 200) {
+                    const response = JSON.parse(xhr.responseText);
+                    if (response.success) {
+                        statusDiv.className = 'status success';
+                        statusDiv.textContent = '配置已保存';
+                    } else {
+                        statusDiv.className = 'status error';
+                        statusDiv.textContent = '保存失败：' + response.message;
+                    }
+                } else {
+                    statusDiv.className = 'status error';
+                    statusDiv.textContent = '请求失败，请重试';
+                }
+            };
+            xhr.onerror = function() {
+                statusDiv.className = 'status error';
+                statusDiv.textContent = '网络错误，请重试';
+            };
+            
+            // 拼接语音配置参数
+            let body = 'nightMute=' + (document.getElementById('nightMute').checked ? '1' : '0');
+            body += '&startupMute=' + (document.getElementById('startupMute').checked ? '1' : '0');
+            body += '&nmStart=' + encodeURIComponent(document.getElementById('nmStart').value);
+            body += '&nmEnd=' + encodeURIComponent(document.getElementById('nmEnd').value);
+            xhr.send(body);
         }
         
         function rescanWiFi() {
@@ -240,8 +361,46 @@ String WebConfig::getConfigPageHTML() {
 </body>
 </html>)=====";
   
+  // 加载已保存的设备配置，用于预填表单
+  DeviceSettings s = SettingsManager::getInstance().get();
+  String nightMuteChecked = s.nightMuteEnabled ? "checked" : "";
+  String timeGroupVisible = s.nightMuteEnabled ? " visible" : "";
+  String startupMuteChecked = s.startupMute ? "checked" : "";
+  char nmStart[6], nmEnd[6];
+  snprintf(nmStart, sizeof(nmStart), "%02d:%02d", s.nightMuteStartHour, s.nightMuteStartMin);
+  snprintf(nmEnd, sizeof(nmEnd), "%02d:%02d", s.nightMuteEndHour, s.nightMuteEndMin);
+  
+  // 加载已保存的WiFi凭证，用于预填SSID与密码
+  String savedSSID, savedPassword;
+  wifiManager.loadWiFiCredentials(savedSSID, savedPassword);
+  
+  // 在WiFi下拉列表中预选已保存的SSID
+  if (!savedSSID.isEmpty()) {
+    String escSSID = savedSSID;
+    escSSID.replace("&", "&amp;");
+    escSSID.replace("<", "&lt;");
+    escSSID.replace(">", "&gt;");
+    escSSID.replace("\"", "&quot;");
+    String target = "<option value=\"" + escSSID + "\"";
+    if (wifiList.indexOf(target) >= 0) {
+      wifiList.replace(target, "<option value=\"" + escSSID + "\" selected");
+    }
+  }
+  
+  // 转义密码中的HTML特殊字符，保证value属性有效
+  String escPassword = savedPassword;
+  escPassword.replace("&", "&amp;");
+  escPassword.replace("<", "&lt;");
+  escPassword.replace(">", "&gt;");
+  escPassword.replace("\"", "&quot;");
+  
   String page = configPageHTML;
   page.replace("{{WIFI_LIST}}", wifiList);
+  page.replace("{{NIGHT_MUTE_CHECKED}}", nightMuteChecked);
+  page.replace("{{TIME_GROUP_VISIBLE}}", timeGroupVisible);
+  page.replace("{{STARTUP_MUTE_CHECKED}}", startupMuteChecked);
+  page.replace("{{NIGHT_MUTE_START}}", nmStart);
+  page.replace("{{NIGHT_MUTE_END}}", nmEnd);
   return page;
 }
 
@@ -258,6 +417,10 @@ void WebConfig::handleConnect() {
     String ssid = server.arg("ssid");
     String password = server.arg("password");
     
+    // 解析并保存语音静音相关配置（独立于WiFi连接结果）
+    DeviceSettings s = parseSettingsFromRequest();
+    SettingsManager::getInstance().set(s);
+
     Log.notice("[web_config] 收到配网请求\n");
     Log.notice("[web_config] SSID: %s\n", ssid.c_str());
     Log.notice("[web_config] 正在验证WiFi密码...\n");
@@ -320,4 +483,36 @@ void WebConfig::handleConnect() {
   } else {
     server.send(400, "application/json", "{\"success\":false,\"message\":\"参数不完整\"}");
   }
+}
+
+void WebConfig::handleSaveConfig() {
+  // 解析并保存设备配置（仅保存设置，不连接WiFi）
+  DeviceSettings s = parseSettingsFromRequest();
+  SettingsManager::getInstance().set(s);
+
+  Log.notice("[web_config] 设备配置已保存（未连接WiFi）\n");
+  server.send(200, "application/json", "{\"success\":true,\"message\":\"配置已保存\"}");
+}
+
+// 从HTTP请求中解析设备配置（缺失或非法参数时保留原值）
+DeviceSettings WebConfig::parseSettingsFromRequest() {
+  DeviceSettings s = SettingsManager::getInstance().get();
+  s.nightMuteEnabled = server.arg("nightMute") == "1";
+  s.startupMute = server.arg("startupMute") == "1";
+  // 解析时间参数 "HH:MM"，缺失或非法时保留原值
+  String nmStart = server.arg("nmStart");
+  String nmEnd = server.arg("nmEnd");
+  if (nmStart.length() == 5 && nmEnd.length() == 5) {
+    s.nightMuteStartHour = nmStart.substring(0, 2).toInt();
+    s.nightMuteStartMin = nmStart.substring(3, 5).toInt();
+    s.nightMuteEndHour = nmEnd.substring(0, 2).toInt();
+    s.nightMuteEndMin = nmEnd.substring(3, 5).toInt();
+  }
+  return s;
+}
+
+// 强制门户：任意未匹配的路径/域名都302重定向到配网页根路径
+void WebConfig::handleNotFound() {
+  server.sendHeader("Location", String("http://") + getPortalIP().toString() + "/", true);
+  server.send(302, "text/plain", "");
 }

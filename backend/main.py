@@ -66,7 +66,8 @@ MQTT_CONFIG = config['MQTT_CONFIG']
 API_CONFIG = config['API_CONFIG']
 
 # 心跳超时阈值（秒）：超过此时间未收到心跳则判定设备离线
-HEARTBEAT_TIMEOUT = 3
+# 设备端心跳间隔为5秒，超时阈值需大于间隔并留余量，避免在线/离线状态抖动
+HEARTBEAT_TIMEOUT = 15
 
 # 设备运行状态
 device_state = {

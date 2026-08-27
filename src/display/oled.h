@@ -29,6 +29,9 @@ public:
   void feed(bool wifiConnected, bool configMode, bool mqttConnected,
             int rssi, const char* ssid, const char* ip);
 
+  // 设置夜间静音状态（为true时主界面右上角显示静音图标）
+  void setMute(bool active);
+
   // 事件通知
   void notifyConnectFailed();                   // WiFi连接失败提示
   void notifyProvisionSuccess();                // 配网成功，设备即将重启
@@ -36,6 +39,7 @@ public:
   void notifyExitedConfig();                    // 已退出配网模式
   void notifyWiFiConnected();                   // WiFi连接成功
   void notifyServerConnected();                 // 服务器(MQTT)连接成功
+  void notifyServerDisconnected();              // 服务器(MQTT)连接断开（屏幕持续显示"连接已断开"）
   void notifyCommandExecuting(const char* action); // 指令执行中("正在开门"等)
 
 private:
@@ -61,6 +65,7 @@ private:
   bool wifiConnected;
   bool configMode;
   bool mqttConnected;
+  bool muteActive;          // 夜间静音状态（显示静音图标）
   int rssi;
   String ssid;
   String ip;
@@ -83,6 +88,10 @@ private:
   int scrollPos;
   unsigned long lastScrollTime;
   String lastScrollText;
+
+  // 网络信号图标刷新状态（每1000ms刷新一次）
+  unsigned long lastRssiIconUpdate;
+  const unsigned char* cachedWifiBits;
 
   // 渲染方法（按当前 screen 分发）
   void render(Screen s);

@@ -7,6 +7,7 @@
 #include "hardware/uart_manager.h"
 #include "display/oled.h"
 #include "config/config.h"
+#include "config/settings.h"
 
 // 创建全局对象
 WiFiManager wifiManager;
@@ -25,6 +26,9 @@ void setup() {
   // 初始化UART管理器用于控制语音模块
   uartManager.initialize();
   
+  // 加载NVS设备配置（夜间静音、启动静音等），须在播放语音前完成
+  SettingsManager::getInstance().begin();
+  
   // 初始化OLED显示屏（开机即显示版本号）
   OLEDManager::getInstance().begin();
   
@@ -34,13 +38,18 @@ void setup() {
   
   // 播放欢迎语音
   uartManager.playWelcome();
-  
+
   // 在FreeRTOS中，在任务中应使用vTaskDelay而非delay函数
   // 但在setup()函数这种非任务上下文中，可以继续使用delay
   // 如果需要在FreeRTOS任务中增加延时，应使用以下方式：
   // vTaskDelay(pdMS_TO_TICKS(延时毫秒数));
-  // 确保语音播放完毕
-  delay(6500);
+  // 播放欢迎语音期间持续驱动OLED启动动画（作者→版本号→正在初始化），
+  // 否则主任务尚未启动，3秒的启动画面会被跳过
+  unsigned long bootStart = millis();
+  while (millis() - bootStart < 6500) {
+    OLEDManager::getInstance().update();
+    delay(25); // 与OLED渲染帧间隔一致，驱动滚动动画
+  }
 
   // 初始化并启动所有任务
   taskManager.initializeTasks();

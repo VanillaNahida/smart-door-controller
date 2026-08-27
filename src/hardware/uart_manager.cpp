@@ -1,7 +1,11 @@
 #include "uart_manager.h"
+#include "config/config.h"
+#include "config/settings.h"
+#include <ArduinoLog.h>
+#include <time.h>
 
 // 构造函数
-UARTManager::UARTManager() : serialPort(2) { // 使用UART2
+UARTManager::UARTManager() : serialPort(2), lastMuteCheck(0), mutedCache(false), networkReady(false) { // 使用UART2
   // 构造函数不需要特别的初始化
 }
 
@@ -20,11 +24,57 @@ void UARTManager::initialize() {
 
 // 发送语音命令
 void UARTManager::sendVoiceCommand(uint8_t* command, size_t length) {
+  // 夜间静音或启动静音时间段内不发声
+  if (isNightMute() || isStartupMute()) {
+    return;
+  }
+
   // 发送命令数据到语音模块
   serialPort.write(command, length);
   
   // 添加小延迟确保数据发送完整
   delay(50);
+}
+
+// 设置联网就绪状态
+void UARTManager::setNetworkReady(bool ready) {
+  networkReady = ready;
+  if (ready) {
+    Log.notice("[uart] 已联网，解除启动时静音\n");
+  }
+}
+
+// 是否处于"启动时静音"状态：启用了启动静音且尚未联网
+bool UARTManager::isStartupMute() {
+  return SettingsManager::getInstance().get().startupMute && !networkReady;
+}
+
+// 当前是否处于夜间静音时间段（基于NTP本地时间判断，结果做缓存以降低开销）
+bool UARTManager::isNightMute() {
+  const DeviceSettings& s = SettingsManager::getInstance().get();
+  if (!s.nightMuteEnabled) {
+    return false;
+  }
+
+  unsigned long now = millis();
+  // 每10秒重新判断一次，避免频繁读取本地时间
+  if (lastMuteCheck != 0 && (now - lastMuteCheck < 10000)) {
+    return mutedCache;
+  }
+  lastMuteCheck = now;
+
+  bool result = false;
+  struct tm timeinfo;
+  if (getLocalTime(&timeinfo, 0)) {   // 时间未同步时保持不静音（欢迎语等正常播放）
+    int cur = timeinfo.tm_hour * 60 + timeinfo.tm_min;
+    int start = s.nightMuteStartHour * 60 + s.nightMuteStartMin;
+    int end = s.nightMuteEndHour * 60 + s.nightMuteEndMin;
+    // 跨天(如22:00~次日7:00)与同日两种窗口统一处理
+    result = (start < end) ? (cur >= start && cur < end)
+                           : (cur >= start || cur < end);
+  }
+  mutedCache = result;
+  return result;
 }
 
 // 发送欢迎语
