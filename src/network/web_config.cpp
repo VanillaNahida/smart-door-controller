@@ -1,6 +1,7 @@
 #include "web_config.h"
 #include <WiFi.h>
 #include <ArduinoLog.h>
+#include "display/oled.h"
 
 WebConfig::WebConfig(WiFiManager& wifiManager, UARTManager& uartManager) 
   : wifiManager(wifiManager), uartManager(uartManager), server(80) {
@@ -285,6 +286,9 @@ void WebConfig::handleConnect() {
       
       // 保存WiFi信息
       wifiManager.saveWiFiCredentials(ssid.c_str(), password.c_str());
+      
+      // OLED显示配网成功提示（连接成功，设备即将重启）
+      OLEDManager::getInstance().notifyProvisionSuccess();
       
       // 发送成功响应给客户端
       server.send(200, "application/json", "{\"success\":true,\"message\":\"WiFi连接成功，设备即将重启...\"}");

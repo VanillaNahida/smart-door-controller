@@ -15,7 +15,20 @@
 
 // MQTT主题配置
 #define MQTT_TOPIC_COMMAND    "smart-door/command"  // 订阅的MQTT命令主题
-#define MQTT_TOPIC_STATUS     "smart-door/status"   // 订阅的MQTT状态主题
+#define MQTT_TOPIC_STATUS     "smart-door/status"   // 发布的MQTT状态主题
+#define MQTT_TOPIC_STATUS_HEARTBEAT_INTERVAL 1000  // MQTT状态主题心跳间隔，单位毫秒，默认1000毫秒（1秒）
+
+// MQTT遗嘱消息配置（设备异常断开时由Broker自动发布）
+#define MQTT_TOPIC_WILL       "smart-door/will"     // MQTT遗嘱消息主题
+#define MQTT_WILL_QOS         1                     // 遗嘱消息QoS等级
+#define MQTT_WILL_RETAINED    false                 // 遗嘱消息是否保留
+
+// OLED显示屏配置（U8g2, SSD1306, I2C接口）
+#define OLED_I2C_SDA          21                     // I2C数据引脚
+#define OLED_I2C_SCL          22                     // I2C时钟引脚
+#define OLED_I2C_ADDRESS      0x3C                   // I2C设备地址
+#define OLED_DISPLAY_HEIGHT   32                     // 屏幕高度：0.91寸为32，0.96寸为64
+#define OLED_STARTUP_DURATION 4000                   // 开机显示版本号时长(毫秒)
 
 // GPIO引脚定义
 #define GPIO_ACTION_ON_PIN    13  // 用于打开操作

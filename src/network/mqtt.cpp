@@ -1,4 +1,5 @@
 #include "mqtt.h"
+#include "config/config.h"
 
 // 全局MQTTManager实例指针，用于静态回调函数
 static MQTTManager* globalMqttManager = NULL;
@@ -72,13 +73,8 @@ bool MQTTManager::connect(const char* server, uint16_t port, const char* clientI
   
   Log.notice("[mqtt] 正在连接到MQTT服务器: %s:%d\n", server, port);
   
-  // 尝试连接
-  bool result;
-  if (username && password && strlen(username) > 0 && strlen(password) > 0) {
-    result = client->connect(clientId, username, password);
-  } else {
-    result = client->connect(clientId);
-  }
+  // 通过统一入口连接（携带遗嘱消息）
+  bool result = doConnect();
   
   if (result) {
     Log.notice("[mqtt] MQTT连接成功！\n");
@@ -253,21 +249,14 @@ void MQTTManager::handleReconnect() {
     
     Log.notice("[mqtt] 尝试重新连接到MQTT服务器 (间隔: %lu ms)...\n", waitInterval);
     
-    bool result;
     // 确保clientId不为空
     if (strlen(clientId) == 0) {
       Log.error("[mqtt] MQTT客户端ID为空，无法连接\n");
       return;
     }
     
-    // 安全地调用connect函数
-    if (strlen(username) > 0 && strlen(password) > 0) {
-      Log.notice("[mqtt] 使用用户名密码连接: %s, %s\n", username, password);
-      result = client->connect(clientId, username, password);
-    } else {
-      Log.notice("[mqtt] 使用匿名方式连接\n");
-      result = client->connect(clientId);
-    }
+    // 通过统一入口重连（携带遗嘱消息）
+    bool result = doConnect();
     
     if (result) {
       Log.notice("[mqtt] MQTT重连成功！\n");
@@ -306,6 +295,24 @@ uint16_t MQTTManager::getPort() {
 
 const char* MQTTManager::getClientId() {
   return clientId;
+}
+
+bool MQTTManager::doConnect() {
+  // 遗嘱消息：设备异常断开时由 Broker 自动发布到 MQTT_TOPIC_WILL
+  static const char* willTopic = MQTT_TOPIC_WILL;
+  static const char* willMessage = "{\"online\":false}";
+  static const uint8_t willQos = MQTT_WILL_QOS;
+  static const bool willRetained = MQTT_WILL_RETAINED;
+
+  bool result;
+  if (strlen(username) > 0 && strlen(password) > 0) {
+    result = client->connect(clientId, username, password,
+                             willTopic, willQos, willRetained, willMessage);
+  } else {
+    result = client->connect(clientId, NULL, NULL,
+                             willTopic, willQos, willRetained, willMessage);
+  }
+  return result;
 }
 
 void MQTTManager::onMessageReceived(char* topic, byte* payload, unsigned int length) {

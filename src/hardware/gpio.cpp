@@ -4,7 +4,8 @@
 #include <freertos/task.h>
 #include "hardware/uart_manager.h"
 
-GPIOManager::GPIOManager() : uartManager(NULL) {
+GPIOManager::GPIOManager() : uartManager(NULL), actionActive(false),
+                             actionPin(0), actionRestoreState(false), actionEndTime(0) {
 }
 
 GPIOManager::~GPIOManager() {
@@ -73,11 +74,20 @@ void GPIOManager::controlPin(uint8_t pin, bool state, unsigned long duration) {
   // 设置引脚状态
   digitalWrite(pin, state);
   Log.notice("[gpio] 控制引脚 %d: %s\n", pin, state ? "HIGH" : "LOW");
-  
-  // 使用FreeRTOS延时，避免阻塞
-  vTaskDelay(pdMS_TO_TICKS(duration));
-  
-  // 恢复引脚状态
-  digitalWrite(pin, !state);
-  Log.notice("[gpio] 引脚 %d 已恢复: %s\n", pin, !state ? "HIGH" : "LOW");
+
+  // 记录复位计划，由loop()在duration结束时将引脚恢复，避免阻塞任务
+  if (duration > 0) {
+    actionActive = true;
+    actionPin = pin;
+    actionRestoreState = !state;
+    actionEndTime = millis() + duration;
+  }
+}
+
+void GPIOManager::loop() {
+  if (actionActive && millis() >= actionEndTime) {
+    actionActive = false;
+    digitalWrite(actionPin, actionRestoreState);
+    Log.notice("[gpio] 引脚 %d 已恢复: %s\n", actionPin, actionRestoreState ? "HIGH" : "LOW");
+  }
 }

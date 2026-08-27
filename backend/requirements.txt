@@ -1,0 +1,6 @@
+paho-mqtt==1.6.1
+Flask==2.3.3
+Flask-HTTPAuth==4.8.0
+Werkzeug==2.3.7
+python-dotenv==1.0.0
+flask-cors==6.0.5

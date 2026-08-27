@@ -6,6 +6,7 @@
 #include "network/wifi_manager.h"
 #include "network/web_config.h"
 #include "network/mqtt.h"
+#include "network/heartbeat.h"
 #include "hardware/uart_manager.h"
 #include "hardware/gpio.h"
 #include "config/config.h"
@@ -41,6 +42,9 @@ public:
   // 尝试连接已保存的WiFi网络
   bool connectToSavedWiFi();
   
+  // 初始化心跳发布器（NTP时间同步，需在系统就绪后调用）
+  void initializeHeartbeat();
+  
 private:
   WiFiManager& wifiManager;      // 引用WiFi管理器
   WebConfig& webConfig;         // 引用Web配置器
@@ -48,6 +52,7 @@ private:
   MQTTManager* mqttManager;     // MQTT管理器指针
   WiFiClient wifiClient;         // WiFi客户端，用于MQTT连接
   GPIOManager* gpioManager;      // GPIO管理器指针
+  HeartbeatPublisher* heartbeatPublisher; // 心跳发布器指针
   
   bool wifiConnected;           // WiFi连接状态
   bool configMode;              // 配网模式标志

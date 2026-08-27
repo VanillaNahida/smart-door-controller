@@ -1,5 +1,6 @@
 #include "task_manager.h"
 #include "hardware/gpio.h"
+#include "display/oled.h"
 #include "config/config.h"
 #include <ArduinoLog.h>
 
@@ -13,7 +14,7 @@ static TaskManager* globalTaskManager = NULL;
 
 TaskManager::TaskManager(WiFiManager& wifiManager, WebConfig& webConfig, UARTManager& uartManager)
   : wifiManager(wifiManager), webConfig(webConfig), uartManager(uartManager),
-    wifiConnected(false), configMode(false), mqttConnected(false) {
+    wifiConnected(false), configMode(false), mqttConnected(false), heartbeatPublisher(NULL) {
   // 保存全局实例指针
   globalTaskManager = this;
   
@@ -34,9 +35,18 @@ TaskManager::TaskManager(WiFiManager& wifiManager, WebConfig& webConfig, UARTMan
   
   // 添加订阅主题
   mqttManager->addSubscriptionTopic(MQTT_TOPIC_COMMAND, 1);
-  mqttManager->addSubscriptionTopic(MQTT_TOPIC_STATUS, 0);
-  
-  Log.notice("[task_manager] MQTT管理器初始化完成\n");
+  // MQTT_TOPIC_STATUS 用于发布设备心跳，不再订阅，避免接收自身心跳消息
+
+  // 初始化心跳发布器
+  heartbeatPublisher = new HeartbeatPublisher(*mqttManager, wifiManager);
+
+  Log.notice("[task_manager] MQTT管理器与心跳发布器初始化完成\n");
+}
+
+void TaskManager::initializeHeartbeat() {
+  if (heartbeatPublisher) {
+    heartbeatPublisher->initialize();
+  }
 }
 
 /**
@@ -105,6 +115,12 @@ bool TaskManager::parseMqttAction(const char* message, char* action, size_t acti
 TaskManager::~TaskManager() {
   // 析构函数，停止所有任务
   stopAllTasks();
+  
+  // 释放心跳发布器资源
+  if (heartbeatPublisher) {
+    delete heartbeatPublisher;
+    heartbeatPublisher = NULL;
+  }
   
   // 释放MQTT管理器资源
   if (mqttManager) {
@@ -212,6 +228,8 @@ bool TaskManager::connectToSavedWiFi() {
     if (wifiManager.connectToWiFi(ssid.c_str(), password.c_str(), WIFI_MAX_RETRIES, WIFI_CONNECT_TIMEOUT)) {
       setWiFiConnected(true);
       Log.notice("[task_manager] WiFi连接成功！\n");
+      // WiFi已就绪，此时同步NTP时间（需在联网后调用configTime才能真正同步）
+      initializeHeartbeat();
       // 播放网络连接成功语音
       // 这里因为在MQTT里播放过了，所以不再播放
       return true;
@@ -244,6 +262,8 @@ void TaskManager::wifiTask(void* pvParameters) {
     } else {
       initialConnectionAttempts++;
       Log.notice("[task_manager] 初始WiFi连接尝试 %d/%d 失败\n", initialConnectionAttempts, MAX_INITIAL_CONNECTION_ATTEMPTS);
+      // OLED显示连接失败提示
+      OLEDManager::getInstance().notifyConnectFailed();
       
       if (initialConnectionAttempts < MAX_INITIAL_CONNECTION_ATTEMPTS) {
         // 重试前延迟，避免过于频繁
@@ -282,6 +302,8 @@ void TaskManager::wifiTask(void* pvParameters) {
         if (!taskManager->connectToSavedWiFi()) {
           reconnectionAttempts++;
           Log.notice("[task_manager] WiFi重连失败 (尝试 %d/%d)...\n", reconnectionAttempts, MAX_RECONNECTION_ATTEMPTS);
+          // OLED显示连接失败提示
+          OLEDManager::getInstance().notifyConnectFailed();
           
           // 达到最大重连次数后才启动配网模式
           if (reconnectionAttempts >= MAX_RECONNECTION_ATTEMPTS) {
@@ -310,15 +332,19 @@ void TaskManager::wifiTask(void* pvParameters) {
       if (taskManager->connectToSavedWiFi()) {
         // 重连成功，重置计数器
         reconnectionAttempts = 0;
-      } else if (reconnectionAttempts >= MAX_RECONNECTION_ATTEMPTS) {
-        // 达到最大重连次数后启动配网模式
-        Log.notice("[task_manager] 达到最大重连次数，启动配网模式...\n");
-        // 播放进入配网模式语音
-        taskManager->uartManager.playEnteringConfigMode();
-        vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
-        taskManager->setConfigMode(true);
-        // 重置重连计数器
-        reconnectionAttempts = 0;
+      } else {
+        // OLED显示连接失败提示
+        OLEDManager::getInstance().notifyConnectFailed();
+        if (reconnectionAttempts >= MAX_RECONNECTION_ATTEMPTS) {
+          // 达到最大重连次数后启动配网模式
+          Log.notice("[task_manager] 达到最大重连次数，启动配网模式...\n");
+          // 播放进入配网模式语音
+          taskManager->uartManager.playEnteringConfigMode();
+          vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
+          taskManager->setConfigMode(true);
+          // 重置重连计数器
+          reconnectionAttempts = 0;
+        }
       }
     }
     
@@ -371,6 +397,14 @@ void TaskManager::mainTask(void* pvParameters) {
     bool currentConfigMode = taskManager->isConfigMode();
     String currentSSID = currentWiFiConnected ? taskManager->wifiManager.getSSID() : "";
     
+    // 驱动OLED显示屏状态（联网前显示配网/连接提示，联网后显示时间、RSSI与状态）
+    OLEDManager& oled = OLEDManager::getInstance();
+    oled.feed(currentWiFiConnected, currentConfigMode, taskManager->mqttConnected,
+              taskManager->wifiManager.getRSSI(),
+              (currentWiFiConnected ? currentSSID.c_str() : ""),
+              (currentWiFiConnected ? taskManager->wifiManager.getIPAddress().c_str() : ""));
+    oled.update();
+    
     // 检测boot按键是否被按下（带去抖）
     bool reading = digitalRead(BOOT_BUTTON_PIN) == LOW;
     
@@ -401,6 +435,8 @@ void TaskManager::mainTask(void* pvParameters) {
         taskManager->setConfigMode(false);
         taskManager->setWiFiConnected(false);
 
+        // OLED显示"已退出配网模式"
+        OLEDManager::getInstance().notifyExitedConfig();
         // 播放退出配网模式语音
         Log.notice("[task_manager] 已退出配网模式，系统将重新连接已保存的WiFi\n");
         taskManager->uartManager.playExitConfigMode();
@@ -425,6 +461,8 @@ void TaskManager::mainTask(void* pvParameters) {
         
         taskManager->setConfigMode(true);
         taskManager->setWiFiConnected(false);
+        // OLED显示"正在进入配网模式"
+        OLEDManager::getInstance().notifyEnteringConfig();
         // 播放手动进入配网模式语音
         taskManager->uartManager.playManualConfigMode();
         vTaskDelay(pdMS_TO_TICKS(2000)); // 等待语音播放完毕
@@ -455,6 +493,8 @@ void TaskManager::mainTask(void* pvParameters) {
             // 播放WiFi连接成功语音
             taskManager->uartManager.playWiFiConnected();
             vTaskDelay(pdMS_TO_TICKS(3000)); // 等待语音播放完毕
+            // OLED显示"WiFi连接成功"（在语音播放完毕后设置，确保屏幕能看到）
+            OLEDManager::getInstance().notifyWiFiConnected();
             
             // WiFi连接成功，启动MQTT连接
             if (!taskManager->mqttConnected) {
@@ -511,9 +551,19 @@ void TaskManager::mainTask(void* pvParameters) {
       lastConfigMode = currentConfigMode;
       lastSSID = currentSSID;
     }
+    // 处理GPIO非阻塞动作复位
+    if (taskManager->gpioManager) {
+      taskManager->gpioManager->loop();
+    }
+    
     // 处理MQTT消息和重连（仅在非配网模式下）
     if (taskManager->mqttManager && !currentConfigMode) {
       taskManager->mqttManager->loop();
+    }
+    
+    // 发布设备心跳状态（仅在非配网模式下）
+    if (taskManager->heartbeatPublisher && !currentConfigMode) {
+      taskManager->heartbeatPublisher->loop();
     }
     
     // 任务延迟
@@ -529,9 +579,10 @@ void TaskManager::mqttConnectionCallback(bool connected, const char* reason) {
     
     // 根据连接状态播放相应的语音
     if (connected) {
-      // 播放服务器连接成功语音
+      // OLED与语音同时提示"服务器连接成功"
+      OLEDManager::getInstance().notifyServerConnected();
+      // 播放服务器连接成功语音（异步发送，不阻塞主任务，保证OLED同步刷新）
       globalTaskManager->uartManager.playServerConnected();
-      vTaskDelay(pdMS_TO_TICKS(4000)); // 等待语音播放完毕
     } else {
       // 播放服务器断开连接语音
       globalTaskManager->uartManager.playServerDisconnected();
@@ -583,6 +634,9 @@ void TaskManager::mqttMessageCallback(const char* topic, const byte* payload, un
         if (strcmp(action, "on") == 0 || strcmp(action, "off") == 0 ||
             strcmp(action, "stop") == 0 || strcmp(action, "lock") == 0) {
           Log.notice("[task_manager] 解析到有效的action: %s\n", action);
+          
+          // OLED即时显示指令执行状态（如"正在开门"），GPIO动作为非阻塞
+          OLEDManager::getInstance().notifyCommandExecuting(action);
           
           // 执行GPIO动作
           if (globalTaskManager->gpioManager) {

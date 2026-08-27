@@ -92,6 +92,9 @@ private:
   void onConnectionStatusChanged(bool connected, const char* reason);
   void resubscribeTopics();
   static void staticMessageCallback(char* topic, byte* payload, unsigned int length);
+
+  // 统一连接入口：携带遗嘱消息，供 connect() 与 handleReconnect() 共同调用
+  bool doConnect();
 };
 
 #endif // MQTT_MANAGER_H

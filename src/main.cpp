@@ -5,6 +5,7 @@
 #include "network/web_config.h"
 #include "core/task_manager.h"
 #include "hardware/uart_manager.h"
+#include "display/oled.h"
 #include "config/config.h"
 
 // 创建全局对象
@@ -24,6 +25,9 @@ void setup() {
   // 初始化UART管理器用于控制语音模块
   uartManager.initialize();
   
+  // 初始化OLED显示屏（开机即显示版本号）
+  OLEDManager::getInstance().begin();
+  
   Log.notice("[main] 智能门锁控制器启动中...\n");
   Log.notice("[main] Firmware Version: %s Powered By FreeRTOS\n", FIRMWARE_VERSION);
   Log.notice("[main] 本项目由虚空终端 Akasha Terminal 强力驱动~\n");
@@ -36,7 +40,7 @@ void setup() {
   // 如果需要在FreeRTOS任务中增加延时，应使用以下方式：
   // vTaskDelay(pdMS_TO_TICKS(延时毫秒数));
   // 确保语音播放完毕
-  delay(4000);
+  delay(6500);
 
   // 初始化并启动所有任务
   taskManager.initializeTasks();
